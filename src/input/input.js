@@ -251,6 +251,9 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     get tool() { return S.tool; },
     setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
     get preview() { return S.preview; },
+    // true while a build stroke (road, bridge, tunnel, highway) is held down
+    get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line'); },
+    get mouse() { return S.mouse; },
     clearHistory() { S.history.length = 0; S.stroke = null; S.preview = null; },
     undo,
     refreshPreview() { const g = getGame(); if (g && S.hasMouse && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(S.mouse[0], S.mouse[1]), S.mouse[0], S.mouse[1]); },

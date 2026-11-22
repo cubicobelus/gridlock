@@ -138,7 +138,7 @@ function frame(now) {
     hud.update(run.game, { speed: run.speed, tool: input.tool });
     const g = run.game;
     renderer.draw({
-      game: g, cam, now, alpha: run.alpha, preview: input.preview,
+      game: g, cam, now, alpha: run.alpha, preview: input.preview, drawing: input.drawing, mouse: input.mouse,
       tutorial: run.tutorial && g.houses.length && g.works.length ? { from: doorTile(g.houses[0], false), to: doorTile(g.works[0], true) } : null,
     });
   } else renderer.draw({ game: null, cam, now, alpha: 1 });

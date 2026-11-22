@@ -17,7 +17,8 @@ function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >
 const tcell = (m, x, y) => (x < 0 || y < 0 || x >= m.w || y >= m.h) ? '#' : (m.terrain[y][x] || '#');
 
 export function createRenderer(canvas) {
-  const ctx = canvas.getContext('2d');
+  // desynchronized: low-latency canvas, so the hover box keeps up with the real mouse
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
   let dpr = 1, vw = 800, vh = 600;
   const sprites = {
     head: glowSprite('rgba(255,241,193,.75)', 5), tail: glowSprite('rgba(255,75,58,.8)', 5),
@@ -104,6 +105,38 @@ export function createRenderer(canvas) {
     }
     // map bounds
     ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-2, -2, m.w * T + 4, m.h * T + 4, 12); ctx.stroke();
+  }
+
+  // ---------- build grid: tile outlines that fade in while a road is being drawn ----------
+  function drawBuildGrid(game, x0, y0, x1, y1, f, now) {
+    const target = f.drawing ? 1 : 0, dt = Math.min(.1, (now - (st.gridT || now)) / 1000);
+    st.gridT = now;
+    st.grid = (st.grid || 0) + (target - (st.grid || 0)) * Math.min(1, dt * (target ? 14 : 8));
+    if (st.grid < .01) { st.grid = 0; return; }
+    const m = game.map, a = st.grid;
+    const gx0 = Math.max(0, x0), gy0 = Math.max(0, y0), gx1 = Math.min(m.w, x1 + 1), gy1 = Math.min(m.h, y1 + 1);
+    const lines = () => {
+      ctx.beginPath();
+      for (let x = gx0; x <= gx1; x++) { ctx.moveTo(x * T, gy0 * T); ctx.lineTo(x * T, gy1 * T); }
+      for (let y = gy0; y <= gy1; y++) { ctx.moveTo(gx0 * T, y * T); ctx.lineTo(gx1 * T, y * T); }
+    };
+    ctx.lineWidth = 1; ctx.lineCap = 'butt';
+    // faint grid over the whole view
+    ctx.strokeStyle = `rgba(200,210,235,${.07 * a})`; lines(); ctx.stroke();
+    // brighter near the cursor so the next tiles read clearly
+    if (f.mouse) {
+      const [mx, my] = f.cam.toWorld(f.mouse[0], f.mouse[1]), r = T * 4.5;
+      const g = ctx.createRadialGradient(mx, my, 0, mx, my, r);
+      g.addColorStop(0, `rgba(220,228,250,${.16 * a})`); g.addColorStop(1, 'rgba(220,228,250,0)');
+      // only the lines inside the glow
+      const bx0 = Math.max(gx0, Math.floor((mx - r) / T)), bx1 = Math.min(gx1, Math.ceil((mx + r) / T));
+      const by0 = Math.max(gy0, Math.floor((my - r) / T)), by1 = Math.min(gy1, Math.ceil((my + r) / T));
+      ctx.beginPath();
+      for (let x = bx0; x <= bx1; x++) { ctx.moveTo(x * T, by0 * T); ctx.lineTo(x * T, by1 * T); }
+      for (let y = by0; y <= by1; y++) { ctx.moveTo(bx0 * T, y * T); ctx.lineTo(bx1 * T, y * T); }
+      ctx.strokeStyle = g; ctx.stroke();
+    }
+    ctx.lineCap = 'round';
   }
 
   // ---------- roads ----------
@@ -410,6 +443,7 @@ export function createRenderer(canvas) {
     const x0 = Math.floor(wx0 / T) - 1, y0 = Math.floor(wy0 / T) - 1, x1 = Math.ceil(wx1 / T) + 1, y1 = Math.ceil(wy1 / T) + 1;
     trackCars(game, now);
     drawTerrain(game, x0, y0, x1, y1, z, now);
+    drawBuildGrid(game, x0, y0, x1, y1, f, now);
     drawRoadLayer(game, now);
     drawCars(game, ['surface', 'tunnel'], alpha, now);
     drawGhosts(now);
