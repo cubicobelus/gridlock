@@ -16,3 +16,9 @@ node_modules/
 # test output
 test-results/
 playwright-report/
+
+# bot output
+out/
+
+# dev screenshots
+dev/shots/

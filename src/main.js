@@ -1,0 +1,206 @@
+import { Camera } from './render/camera.js';
+import { createRenderer } from './render/render.js';
+import { T, COLOUR_NAMES, doorTile } from './render/palette.js';
+import { createInput } from './input/input.js';
+import { createAudio } from './audio/audio.js';
+import { createHud } from './ui/hud.js';
+import { createScreens } from './ui/screens.js';
+import { loadProgress, saveProgress, loadResume, saveResume, clearResume } from './ui/store.js';
+
+const FAKE = new URLSearchParams(location.search).get('fake') === '1';
+const ui = document.getElementById('ui'), canvas = document.getElementById('c');
+
+function fatal(msg) { ui.innerHTML = `<div class="overlay show"><div class="box"><h2>Can't start</h2><p style="color:#8a92b2;margin:0">${msg}</p></div></div>`; }
+
+let sim;
+try { sim = FAKE ? await import('../dev/fake-game.js') : await import('./sim/game.js'); }
+catch (e) { fatal('The game engine is not available yet. Try ?fake=1 for the test stand-in.'); throw e; }
+const { STEP_MS } = sim;
+
+const cam = new Camera(), renderer = createRenderer(canvas), audio = createAudio();
+const progress = loadProgress();
+let maps = [], run = null, last = performance.now(), hidden = document.hidden, tipPos = null, soundCount = 0;
+
+// ---------- maps ----------
+async function loadMaps() {
+  if (FAKE) return sim.FAKE_MAPS.map(m => ({ ...m }));
+  const idx = await (await fetch('maps/index.json')).json();
+  const entries = Array.isArray(idx) ? idx : (idx.maps || []);
+  const out = [];
+  for (const e of entries) {
+    const id = typeof e === 'string' ? e : e.id;
+    const def = await (await fetch(`maps/${id}.json`)).json();
+    out.push({ ...def, id, name: def.name || (e && e.name) || id, blurb: def.blurb || (e && e.blurb) || '' });
+  }
+  return out;
+}
+const isLocked = i => i > 0 && !progress.unlocked.includes(maps[i].id);
+function mapList() { return maps.map((m, i) => ({ id: m.id, name: m.name, blurb: m.blurb, terrain: m.terrain, locked: isLocked(i) })); }
+function resumeInfo() {
+  const r = loadResume(); if (!r) return null;
+  const m = maps.find(x => x.id === r.mapId); return m ? { name: m.name, day: r.day || 1 } : null;
+}
+function showMapSelect() {
+  run = null; renderer.reset(null); hud.show(false); screens.hideAll(); input.cancel(); hud.tip(null);
+  screens.showMaps(mapList(), progress, resumeInfo());
+}
+
+// ---------- run ----------
+function beginRun(game, mapId, { tutorial = false } = {}) {
+  const mi = maps.findIndex(m => m.id === mapId);
+  run = { game, mapId, mapIndex: mi, mapName: maps[mi].name, speed: 1, userSpeed: 1, acc: 0, pickOpen: false, overHandled: false, tutorial, lastDay: game.time.day, warnSec: -1 };
+  screens.hideAll(); input.clearHistory(); input.setTool('road'); hud.resetTools();
+  cam.setViewport(innerWidth, innerHeight); cam.fit(game.map.w, game.map.h, 70, 90);
+  renderer.reset(game); audio.resetRun(); hud.show(true); hud.hideTray(false);
+}
+function newGame(mapId) { const m = maps.find(x => x.id === mapId); return sim.createGame(m, (Math.random() * 2 ** 31) | 0); }
+function startMap(id) { beginRun(newGame(id), id, { tutorial: maps[0].id === id && !progress.tutorialDone }); }
+function continueRun() {
+  const r = loadResume(); if (!r) return;
+  try { beginRun(sim.load(r.state), r.mapId); } catch (e) { clearResume(); showMapSelect(); }
+}
+function persistRun() {
+  if (run && !run.game.over && run.game.started) { try { saveResume(run.mapId, sim.serialize(run.game), run.game.time.day); } catch (e) { /* ignore */ } }
+}
+function backToMaps() { persistRun(); showMapSelect(); }
+function restart() { const id = run.mapId; clearResume(); beginRun(newGame(id), id); }
+
+function openPause() { if (!run || run.game.over || run.game.offer) return; screens.showPause(progress.volume); }
+function closePause() { screens.hide('pause'); }
+
+function setSpeed(n) { if (!run) return; run.speed = n; if (n > 0) run.userSpeed = n; }
+function togglePause() { if (!run) return; setSpeed(run.speed > 0 ? 0 : run.userSpeed || 1); if (run.speed === 0) run.userSpeed = run.userSpeed || 1; }
+
+function unlockNext() {
+  const n = maps[run.mapIndex + 1]; if (n && !progress.unlocked.includes(n.id)) { progress.unlocked.push(n.id); saveProgress(progress); }
+}
+function handleOver(g, now) {
+  run.overHandled = true; audio.over(); clearResume();
+  const b = progress.best[run.mapId] || { days: 0, score: 0 };
+  const newBest = g.over.day > b.days || g.over.score > b.score;
+  progress.best[run.mapId] = { days: Math.max(b.days, g.over.day), score: Math.max(b.score, Math.round(g.over.score)) };
+  if (g.over.day >= 15) unlockNext();
+  saveProgress(progress);
+  const w = g.works.find(x => x.id === g.over.workId);
+  if (w) cam.animateTo((w.x + 1) * T, (w.y + 1) * T, Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1400, 0.5, 0.3);
+  const why = w ? `The ${COLOUR_NAMES[w.colour] ? COLOUR_NAMES[w.colour].toLowerCase() : ''} workplace filled up.` : 'A workplace filled up.';
+  run.overInfo = { days: g.over.day, score: g.over.score, why, best: newBest };
+  run.overAt = now + 1500;
+}
+
+function handleEvents(g, now) {
+  for (const e of sim.drainEvents(g)) {
+    if (e.type === 'arrive') { audio.arrive(e.colour); renderer.pulse(e.workId, now); }
+    else if (e.type === 'spawn') { audio.spawn(e.newColour); if (e.kind === 'work' && e.newColour) renderer.markNew(e.id); }
+    else if (e.type === 'warn') audio.warn(e.level);
+    else if (e.type === 'placed') audio.thunk();
+    else if (e.type === 'upgrade') renderer.pulse(e.workId, now);
+    else if (e.type === 'day') { if (e.day > 15 && run.mapIndex >= 0) unlockNext(); }
+  }
+}
+
+function tick(dt, now) {
+  const g = run.game, modal = screens.anyModal();
+  if (g.offer && !run.pickOpen) { run.pickOpen = true; screens.showPick(g); audio.card(); input.cancel(); }
+  else if (!g.offer && run.pickOpen) { run.pickOpen = false; screens.hide('pick'); }
+  if (run.tutorial && (g.started || g.links.length)) { run.tutorial = false; progress.tutorialDone = true; saveProgress(progress); }
+
+  let steps = 0;
+  const live = !hidden && !modal && !g.offer && !g.over && g.started && run.speed > 0;
+  if (live) {
+    run.acc = Math.min(run.acc + dt, 250);
+    while (run.acc >= STEP_MS) { run.acc -= STEP_MS; steps += run.speed; }
+    if (steps) {
+      renderer.snapshot(g);
+      for (let i = 0; i < steps; i++) { sim.step(g); if (g.over || g.offer) break; }
+    }
+  } else if (!live) run.acc = 0;
+  run.alpha = live ? run.acc / STEP_MS : 1;
+  handleEvents(g, now);
+
+  if (g.time.day !== run.lastDay) { run.lastDay = g.time.day; }
+  if (g.over && !run.overHandled) handleOver(g, now);
+  if (run.overInfo && now >= run.overAt) { screens.showOver(run.overInfo); run.overInfo = null; hud.hideTray(true); }
+
+  // warning pulses and hum
+  let maxRing = 0; for (const w of g.works) if (w.ring > maxRing) maxRing = w.ring;
+  const sec = Math.floor(now / 1000);
+  if (live && maxRing > 0.75 && sec !== run.warnSec && sec % (maxRing > 0.9 ? 2 : 3) === 0) audio.warn(maxRing > 0.9 ? 2 : 1);
+  run.warnSec = sec;
+  audio.hum(g.cars.length, !g.over && g.started && !modal);
+}
+
+function frame(now) {
+  const dt = Math.min(100, now - last); last = now;
+  cam.update(dt);
+  if (run) {
+    tick(dt, now);
+    hud.update(run.game, { speed: run.speed, tool: input.tool });
+    const g = run.game;
+    renderer.draw({
+      game: g, cam, now, alpha: run.alpha, preview: input.preview,
+      tutorial: run.tutorial && g.houses.length && g.works.length ? { from: doorTile(g.houses[0], false), to: doorTile(g.works[0], true) } : null,
+    });
+  } else renderer.draw({ game: null, cam, now, alpha: 1 });
+  requestAnimationFrame(frame);
+}
+
+// ---------- wiring ----------
+const hud = createHud(ui, {
+  speed: n => { audio.click(); setSpeed(n); },
+  tool: t => { audio.click(); input.setTool(t); },
+  menu: () => { audio.click(); if (screens.isOpen('pause')) closePause(); else openPause(); },
+});
+const screens = createScreens(ui, {
+  startMap, continueRun, backToMaps, restart,
+  pick: i => { if (!run || !run.game.offer) return; const r = sim.act(run.game, { type: 'pick', index: i }); if (r.ok) { handleEvents(run.game, performance.now()); input.refreshPreview(); } },
+  resume: closePause,
+  volume: v => { progress.volume = v; audio.setVolume(v); saveProgress(progress); },
+  retry: () => { restart(); },
+  click: () => audio.click(),
+});
+const input = createInput({
+  canvas, cam, sim, getGame: () => run && run.game,
+  hooks: {
+    gesture: () => audio.unlock(),
+    active: () => !!run && !run.game.over && !run.game.offer && !screens.anyModal(),
+    build: k => { if (k === 'tick') audio.tick(soundCount++); else audio.untick(); },
+    tip: (t, x, y) => hud.tip(t, x, y),
+    changed: () => {},
+  },
+});
+audio.setVolume(progress.volume);
+
+function onResize() { const [w, h] = renderer.resize(); cam.setViewport(w, h); if (run) cam.fit(run.game.map.w, run.game.map.h, 70, 90); }
+addEventListener('resize', onResize);
+document.addEventListener('visibilitychange', () => { hidden = document.hidden; audio.setHidden(hidden); last = performance.now(); if (hidden) persistRun(); });
+addEventListener('pagehide', persistRun);
+addEventListener('pointerdown', () => audio.unlock(), { capture: true });
+addEventListener('keydown', () => audio.unlock(), { capture: true });
+
+addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT' && e.key !== 'Escape') return;
+  const k = e.key;
+  if (!run) return;
+  if (k === 'Escape') { if (screens.isOpen('how')) screens.hide('how'); else if (screens.isOpen('pause')) closePause(); else openPause(); return; }
+  if (screens.isOpen('pick')) { if (['1', '2', '3'].includes(k)) screens.showPick && document.querySelectorAll('#pick .card')[+k - 1]?.click(); return; }
+  if (screens.anyModal() || run.game.over) return;
+  if (k === ' ') { e.preventDefault(); if (!e.repeat) { input.state.space = true; input.state.spaceUsed = false; canvas.classList.add('grab'); } }
+  else if (k === '1') setSpeed(1); else if (k === '2') setSpeed(2); else if (k === '3') setSpeed(4);
+  else if (k === 'r' || k === 'R') input.setTool('road');
+  else if (k === 'e' || k === 'E') input.setTool('erase');
+  else if ((k === 'z' || k === 'Z') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); input.undo(); }
+});
+addEventListener('keyup', e => {
+  if (e.key === ' ' && input.state.space) {
+    input.state.space = false; canvas.classList.remove('grab');
+    if (!input.state.spaceUsed && run && !screens.anyModal() && !run.game.over) togglePause();
+  }
+});
+
+// ---------- boot ----------
+onResize();
+try { maps = await loadMaps(); } catch (e) { fatal('The maps could not be loaded.'); throw e; }
+if (!maps.length) fatal('No maps found.');
+else { showMapSelect(); requestAnimationFrame(frame); }
+window.__commute = { get run() { return run; }, sim, cam, input, maps, progress, startMap, openPause };

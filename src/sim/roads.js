@@ -1,0 +1,475 @@
+// Road tiles -> lane graph (surface, bridge, tunnel and highway layers), and the build actions.
+import * as T from '../tuning.js';
+import { DIRS, RT, dirIdx, tkey, isLand, inB, terr, idxOf, buildingAt } from './world.js';
+
+const fail = (reason) => ({ ok: false, reason });
+const OK = { ok: true };
+
+// ---------- adjacency ----------
+export function rebuildAdj(game) {
+  const rt = RT(game);
+  rt.adj.clear();
+  const w = game.map.w;
+  for (const l of game.links) {
+    const [ax, ay] = l.a, [bx, by] = l.b;
+    const i = dirIdx(bx - ax, by - ay);
+    const ia = ay * w + ax, ib = by * w + bx;
+    rt.adj.set(ia, (rt.adj.get(ia) || 0) | (1 << i));
+    rt.adj.set(ib, (rt.adj.get(ib) || 0) | (1 << ((i + 4) % 8)));
+  }
+}
+export function maskAt(game, x, y) {
+  if (!inB(game, x, y)) return 0;
+  return RT(game).adj.get(idxOf(game, x, y)) || 0;
+}
+export function bitCount(m) { let n = 0; while (m) { n += m & 1; m >>= 1; } return n; }
+export const hasRoad = (game, x, y) => maskAt(game, x, y) !== 0;
+export function hasLink(game, ax, ay, bx, by) {
+  const i = dirIdx(bx - ax, by - ay);
+  return i >= 0 && (maskAt(game, ax, ay) & (1 << i)) !== 0;
+}
+function angleDiff(i, j) { const d = Math.abs(i - j); return Math.min(d, 8 - d); }
+
+// directions (as bits) of the tunnel and highway ramps that start on a tile
+export function rampBits(game, x, y) {
+  let m = 0;
+  for (const t of [...game.tunnels, ...game.highways]) {
+    if (t.a[0] === x && t.a[1] === y) m |= 1 << dirIdx(t.b[0] - t.a[0], t.b[1] - t.a[1]);
+    if (t.b[0] === x && t.b[1] === y) m |= 1 << dirIdx(t.a[0] - t.b[0], t.a[1] - t.b[1]);
+  }
+  return m;
+}
+function rampClash(game, x, y, i) {
+  // a ramp ray may not lie along, or at 45 degrees to, a road link
+  const m = maskAt(game, x, y);
+  for (let j = 0; j < 8; j++) if ((m & (1 << j)) && angleDiff(i, j) <= 1) return true;
+  return false;
+}
+
+const blockedTile = (game, x, y) => !isLand(terr(game, x, y)) || !!buildingAt(game, x, y);
+
+// ---------- validation of one road link ----------
+export function validateLink(game, ax, ay, bx, by, extraMaskA = 0, extraMaskB = 0) {
+  if (!inB(game, ax, ay) || !inB(game, bx, by)) return fail("Can't build here");
+  if (!isLand(terr(game, ax, ay)) || !isLand(terr(game, bx, by))) return fail("Can't build here");
+  if (buildingAt(game, ax, ay) || buildingAt(game, bx, by)) return fail('Building in the way');
+  const dx = bx - ax, dy = by - ay;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return fail('Roads join neighbouring tiles');
+  const i = dirIdx(dx, dy);
+  if (hasLink(game, ax, ay, bx, by)) return fail('Already a road');
+  if (dx !== 0 && dy !== 0) {
+    if (blockedTile(game, ax + dx, ay) && blockedTile(game, ax, ay + dy)) return fail("Can't squeeze through");
+    // the opposite diagonal would cross it
+    if (hasLink(game, ax + dx, ay, ax, ay + dy)) return fail('Roads would cross');
+  }
+  const ma = maskAt(game, ax, ay) | extraMaskA, mb = maskAt(game, bx, by) | extraMaskB;
+  for (let j = 0; j < 8; j++) {
+    if ((ma & (1 << j)) && angleDiff(i, j) === 1) return fail('Too sharp a turn');
+    if ((mb & (1 << j)) && angleDiff((i + 4) % 8, j) === 1) return fail('Too sharp a turn');
+  }
+  const ra = rampBits(game, ax, ay), rb = rampBits(game, bx, by);
+  for (let j = 0; j < 8; j++) {
+    if ((ra & (1 << j)) && angleDiff(i, j) <= 1) return fail('Too close to a ramp');
+    if ((rb & (1 << j)) && angleDiff((i + 4) % 8, j) <= 1) return fail('Too close to a ramp');
+  }
+  const cost = (ma ? 0 : 1) + (mb ? 0 : 1);
+  return { ok: true, cost };
+}
+
+function line(a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  if (dx === 0 && dy === 0) return null;
+  if (dx !== 0 && dy !== 0 && Math.abs(dx) !== Math.abs(dy)) return null;
+  const n = Math.max(Math.abs(dx), Math.abs(dy));
+  return { n, sx: Math.sign(dx), sy: Math.sign(dy) };
+}
+
+function needItem(game, tool, name) {
+  if (game.inventory[tool] < 1) return fail('No ' + name + ' left');
+  return OK;
+}
+
+// ---------- actions ----------
+function actRoad(game, a, commit) {
+  const [ax, ay] = a.from || [], [bx, by] = a.to || [];
+  if (ax === undefined || bx === undefined) return fail("Can't build here");
+  const v = validateLink(game, ax, ay, bx, by);
+  if (!v.ok) return v;
+  if (game.inventory.road < v.cost) return fail('No road left');
+  if (commit) {
+    game.inventory.road -= v.cost;
+    if (!hasRoad(game, ax, ay)) game.paid[idxOf(game, ax, ay)] = true;
+    if (!hasRoad(game, bx, by)) game.paid[idxOf(game, bx, by)] = true;
+    game.links.push({ a: [ax, ay], b: [bx, by], kind: 'road' });
+    game.started = true;
+  }
+  return OK;
+}
+
+function actLight(game, a, commit) {
+  const [x, y] = a.tile || [];
+  if (!inB(game, x, y)) return fail("Can't build here");
+  if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
+  if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Already has a light');
+  if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
+  const n = needItem(game, 'light', 'traffic light');
+  if (!n.ok) return n;
+  if (commit) {
+    game.inventory.light--;
+    game.lights.push({ x, y, phase: 'ns', t: 0, next: 'ew' });
+    game.events.push({ type: 'placed', tool: 'light' });
+  }
+  return OK;
+}
+
+function actRoundabout(game, a, commit) {
+  const [x, y] = a.tile || [];
+  if (!inB(game, x, y)) return fail("Can't build here");
+  if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
+  if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
+  if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Remove the light first');
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (buildingAt(game, x + dx, y + dy)) return fail('Needs a free 3x3 area');
+  }
+  const n = needItem(game, 'roundabout', 'roundabout');
+  if (!n.ok) return n;
+  if (commit) {
+    game.inventory.roundabout--;
+    game.roundabouts.push({ x, y });
+    game.events.push({ type: 'placed', tool: 'roundabout' });
+  }
+  return OK;
+}
+
+function actBridge(game, a, commit) {
+  const p = a.path;
+  if (!Array.isArray(p) || p.length < 3 || p.length > 2 + T.BRIDGE_MAX_WATER) {
+    return fail(p && p.length > 2 + T.BRIDGE_MAX_WATER ? 'Bridge too long' : 'Bridges need water');
+  }
+  const first = p[0], last = p[p.length - 1];
+  const dx = p[1][0] - first[0], dy = p[1][1] - first[1];
+  if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return fail('Bridges run straight');
+  for (let i = 1; i < p.length; i++) {
+    if (p[i][0] - p[i - 1][0] !== dx || p[i][1] - p[i - 1][1] !== dy) return fail('Bridges run straight');
+  }
+  if (!isLand(terr(game, first[0], first[1])) || !isLand(terr(game, last[0], last[1]))) return fail('Bridges need land at both ends');
+  if (buildingAt(game, first[0], first[1]) || buildingAt(game, last[0], last[1])) return fail('Building in the way');
+  for (let i = 1; i < p.length - 1; i++) {
+    if (terr(game, p[i][0], p[i][1]) !== '~') return fail('Bridges need water');
+    if (maskAt(game, p[i][0], p[i][1])) return fail('Already bridged');
+  }
+  const i0 = dirIdx(dx, dy);
+  const ma = maskAt(game, first[0], first[1]), mb = maskAt(game, last[0], last[1]);
+  for (let j = 0; j < 8; j++) {
+    if ((ma & (1 << j)) && angleDiff(i0, j) === 1) return fail('Too sharp a turn');
+    if ((mb & (1 << j)) && angleDiff((i0 + 4) % 8, j) === 1) return fail('Too sharp a turn');
+  }
+  const n = needItem(game, 'bridge', 'bridge');
+  if (!n.ok) return n;
+  if (commit) {
+    game.inventory.bridge--;
+    const id = game.nextId++;
+    game.bridges.push({ id, path: p.map((q) => [q[0], q[1]]) });
+    for (let i = 1; i < p.length; i++) game.links.push({ a: [p[i - 1][0], p[i - 1][1]], b: [p[i][0], p[i][1]], kind: 'bridge', bid: id });
+    game.events.push({ type: 'placed', tool: 'bridge' });
+    game.started = true;
+  }
+  return OK;
+}
+
+function actTunnel(game, a, commit) {
+  const A = a.a, B = a.b;
+  if (!A || !B) return fail("Can't build here");
+  const ln = line(A, B);
+  if (!ln) return fail('Tunnels run straight');
+  if (!isLand(terr(game, A[0], A[1])) || !isLand(terr(game, B[0], B[1]))) return fail('Tunnels need land at both ends');
+  if (buildingAt(game, A[0], A[1]) || buildingAt(game, B[0], B[1])) return fail('Building in the way');
+  const between = ln.n - 1;
+  if (between < 1) return fail('Tunnels need a hill or water to go under');
+  if (between > T.TUNNEL_MAX) return fail('Tunnel too long');
+  for (let i = 1; i < ln.n; i++) {
+    const ch = terr(game, A[0] + ln.sx * i, A[1] + ln.sy * i);
+    if (ch !== '^' && ch !== '~') return fail('Tunnels go under hills or water');
+  }
+  if (rampClash(game, A[0], A[1], dirIdx(ln.sx, ln.sy)) || rampClash(game, B[0], B[1], dirIdx(-ln.sx, -ln.sy))) return fail('Too sharp a turn');
+  if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
+  const n = needItem(game, 'tunnel', 'tunnel');
+  if (!n.ok) return n;
+  if (commit) {
+    game.inventory.tunnel--;
+    game.tunnels.push({ id: game.nextId++, a: [A[0], A[1]], b: [B[0], B[1]] });
+    game.events.push({ type: 'placed', tool: 'tunnel' });
+  }
+  return OK;
+}
+
+function actHighway(game, a, commit) {
+  const A = a.a, B = a.b;
+  if (!A || !B) return fail("Can't build here");
+  const ln = line(A, B);
+  if (!ln) return fail('Highways run straight or at 45 degrees');
+  if (ln.n < T.HIGHWAY_MIN) return fail('Highway too short');
+  if (ln.n > T.HIGHWAY_MAX) return fail('Highway too long');
+  if (!isLand(terr(game, A[0], A[1])) || !isLand(terr(game, B[0], B[1]))) return fail('Ramps need land');
+  if (buildingAt(game, A[0], A[1]) || buildingAt(game, B[0], B[1])) return fail('Building in the way');
+  if (rampClash(game, A[0], A[1], dirIdx(ln.sx, ln.sy)) || rampClash(game, B[0], B[1], dirIdx(-ln.sx, -ln.sy))) return fail('Too sharp a turn');
+  if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
+  const n = needItem(game, 'highway', 'highway');
+  if (!n.ok) return n;
+  if (commit) {
+    game.inventory.highway--;
+    game.highways.push({ id: game.nextId++, a: [A[0], A[1]], b: [B[0], B[1]] });
+    game.events.push({ type: 'placed', tool: 'highway' });
+  }
+  return OK;
+}
+
+function actErase(game, a, commit) {
+  const [x, y] = a.tile || [];
+  if (!inB(game, x, y)) return fail('Nothing to erase');
+  const here = (p) => p[0] === x && p[1] === y;
+  const touching = game.links.some((l) => here(l.a) || here(l.b));
+  const lt = game.lights.some((l) => l.x === x && l.y === y);
+  const rb = game.roundabouts.some((r) => r.x === x && r.y === y);
+  const tn = game.tunnels.some((t) => here(t.a) || here(t.b));
+  const hw = game.highways.some((t) => here(t.a) || here(t.b));
+  if (!touching && !lt && !rb && !tn && !hw) return fail('Nothing to erase');
+  if (!commit) return OK;
+
+  const inv = game.inventory;
+  const touched = new Set();
+  const touchTile = (p) => touched.add(p[0] + ',' + p[1]);
+  // bridges touching this tile go entirely
+  const bridgeIds = new Set();
+  for (const l of game.links) if (l.kind === 'bridge' && (here(l.a) || here(l.b))) bridgeIds.add(l.bid);
+  for (const id of bridgeIds) { inv.bridge++; }
+  game.bridges = game.bridges.filter((b) => !bridgeIds.has(b.id));
+  const keep = [];
+  for (const l of game.links) {
+    const goes = here(l.a) || here(l.b) || (l.kind === 'bridge' && bridgeIds.has(l.bid));
+    if (goes) { touchTile(l.a); touchTile(l.b); } else keep.push(l);
+  }
+  game.links = keep;
+  // tools on this tile
+  const lights = game.lights.length;
+  game.lights = game.lights.filter((l) => !(l.x === x && l.y === y));
+  inv.light += lights - game.lights.length;
+  const rbs = game.roundabouts.length;
+  game.roundabouts = game.roundabouts.filter((r) => !(r.x === x && r.y === y));
+  inv.roundabout += rbs - game.roundabouts.length;
+  const tns = game.tunnels.length;
+  game.tunnels = game.tunnels.filter((t) => !(here(t.a) || here(t.b)));
+  inv.tunnel += tns - game.tunnels.length;
+  const hws = game.highways.length;
+  game.highways = game.highways.filter((t) => !(here(t.a) || here(t.b)));
+  inv.highway += hws - game.highways.length;
+  rebuildAdj(game);
+  // tiles that lost their last road give their cost back; tools needing 3 roads go away
+  for (const s of touched) {
+    const [tx, ty] = s.split(',').map(Number);
+    const m = maskAt(game, tx, ty);
+    const idx = idxOf(game, tx, ty);
+    if (m === 0 && game.paid[idx]) { delete game.paid[idx]; inv.road++; }
+    if (bitCount(m) < 3) {
+      const l0 = game.lights.length;
+      game.lights = game.lights.filter((l) => !(l.x === tx && l.y === ty));
+      inv.light += l0 - game.lights.length;
+      const r0 = game.roundabouts.length;
+      game.roundabouts = game.roundabouts.filter((r) => !(r.x === tx && r.y === ty));
+      inv.roundabout += r0 - game.roundabouts.length;
+    }
+  }
+  if (game.paid[idxOf(game, x, y)] && maskAt(game, x, y) === 0) { delete game.paid[idxOf(game, x, y)]; inv.road++; }
+  return OK;
+}
+
+const ACTIONS = {
+  road: actRoad, erase: actErase, light: actLight, roundabout: actRoundabout,
+  bridge: actBridge, tunnel: actTunnel, highway: actHighway,
+};
+
+export function runAction(game, action, commit) {
+  const f = action && ACTIONS[action.type];
+  if (!f) return null;
+  return f(game, action, commit);
+}
+
+// ---------- the lane graph ----------
+const unit = (dx, dy) => { const l = Math.hypot(dx, dy); return [dx / l, dy / l]; };
+
+export function buildGraph(game) {
+  const rt = RT(game);
+  const nodes = new Map(), edges = new Map();
+  const mkNode = (key, x, y, layer) => {
+    let n = nodes.get(key);
+    if (!n) {
+      n = { key, x, y, layer, out: [], in: [], round: rt.roundMap.has(key), light: rt.lightMap.get(key) || null };
+      nodes.set(key, n);
+    }
+    return n;
+  };
+  const addEdge = (from, to, kind, layer, vmax, lanes) => {
+    const a = nodes.get(from), b = nodes.get(to);
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
+    const id = from + '>' + to;
+    const e = {
+      id, from, to, len, dx, dy, di: dirIdx(dx, dy), layer, vmax, lanes, kind,
+      fx: a.x, fy: a.y, q: lanes === 2 ? [[], []] : [[]],
+    };
+    edges.set(id, e); a.out.push(e); b.in.push(e);
+    return e;
+  };
+  for (const l of game.links) {
+    const ka = tkey(l.a[0], l.a[1]), kb = tkey(l.b[0], l.b[1]);
+    mkNode(ka, l.a[0], l.a[1], 'surface'); mkNode(kb, l.b[0], l.b[1], 'surface');
+  }
+  for (const l of game.links) {
+    const ka = tkey(l.a[0], l.a[1]), kb = tkey(l.b[0], l.b[1]);
+    addEdge(ka, kb, 'link', 'surface', T.V_ROAD, 1);
+    addEdge(kb, ka, 'link', 'surface', T.V_ROAD, 1);
+  }
+  const layer = (list, tag, name, ramp, vmain, lanes) => {
+    for (const t of list) {
+      const [ux, uy] = unit(t.b[0] - t.a[0], t.b[1] - t.a[1]);
+      const ka = tag + t.id + 'a', kb = tag + t.id + 'b';
+      const ax = t.a[0] + ux * ramp, ay = t.a[1] + uy * ramp, bx = t.b[0] - ux * ramp, by = t.b[1] - uy * ramp;
+      mkNode(ka, ax, ay, name); mkNode(kb, bx, by, name);
+      addEdge(ka, kb, 'main', name, vmain, lanes);
+      addEdge(kb, ka, 'main', name, vmain, lanes);
+      for (const [sk, lk, sx, sy] of [[tkey(t.a[0], t.a[1]), ka, 0, 0], [tkey(t.b[0], t.b[1]), kb, 0, 0]]) {
+        const sn = nodes.get(sk);
+        if (!sn) continue;
+        addEdge(sk, lk, 'ramp', name, T.V_ROAD, 1);
+        addEdge(lk, sk, 'ramp', name, T.V_ROAD, 1);
+      }
+    }
+  };
+  layer(game.tunnels, 'T', 'tunnel', T.TUNNEL_RAMP, T.V_ROAD, 1);
+  layer(game.highways, 'H', 'highway', T.HIGHWAY_RAMP, T.V_HIGHWAY, 2);
+  // connected components (undirected)
+  const comp = new Map();
+  let cid = 0;
+  for (const key of nodes.keys()) {
+    if (comp.has(key)) continue;
+    cid++;
+    const stack = [key]; comp.set(key, cid);
+    while (stack.length) {
+      const k = stack.pop();
+      const n = nodes.get(k);
+      for (const e of n.out) if (!comp.has(e.to)) { comp.set(e.to, cid); stack.push(e.to); }
+      for (const e of n.in) if (!comp.has(e.from)) { comp.set(e.from, cid); stack.push(e.from); }
+    }
+  }
+  let hasHighway = game.highways.length > 0;
+  return { nodes, edges, comp, hasHighway };
+}
+
+// ---------- movements (the path a car sweeps through a crossing) ----------
+// movement id = din * 9 + dout ; 8 = none (spawn / arrival)
+export const MV = (din, dout) => din * 9 + dout;
+const U = DIRS.map(([dx, dy]) => unit(dx, dy));
+const right = (d) => [-d[1], d[0]];
+
+// A movement is a short path in node-local coordinates, parametrised by u in [-ZONE_R, +ZONE_R]
+// (distance along the car's way, negative before the node centre).
+function specOf(din, dout) {
+  const R = T.ZONE_R, o = T.LANE_OFFSET;
+  if (din === 8 && dout === 8) return null;
+  if (din === 8) return { k: 'start', d: U[dout], r: right(U[dout]), o };
+  if (dout === 8) return { k: 'end', d: U[din], r: right(U[din]), o };
+  const diff = angleDiff(din, dout);
+  const a = U[din], b = U[dout], ra = right(a), rb = right(b);
+  const p0 = [-a[0] * R + ra[0] * o, -a[1] * R + ra[1] * o];
+  const p2 = [b[0] * R + rb[0] * o, b[1] * R + rb[1] * o];
+  if (diff >= 3) return { k: 'wide', a, b, ra, rb, o };
+  let p1;
+  if (diff === 0) p1 = [(p0[0] + p2[0]) / 2, (p0[1] + p2[1]) / 2];
+  else {
+    const c1 = [ra[0] * o, ra[1] * o], c2 = [rb[0] * o, rb[1] * o];
+    const cr = a[0] * b[1] - a[1] * b[0];
+    const t = ((c2[0] - c1[0]) * b[1] - (c2[1] - c1[1]) * b[0]) / cr;
+    p1 = [c1[0] + a[0] * t, c1[1] + a[1] * t];
+  }
+  return { k: 'bez', p0, p1, p2 };
+}
+const SPECS = [];
+for (let din = 0; din < 9; din++) for (let dout = 0; dout < 9; dout++) SPECS[MV(din, dout)] = specOf(din, dout);
+
+// local position of a car u along movement m (u clamped to the zone)
+export function movePoint(m, u) {
+  const R = T.ZONE_R;
+  const sp = SPECS[m];
+  if (!sp) return [0, 0];
+  if (sp.k === 'start') { const t = Math.max(0, Math.min(R, u)); return [sp.r[0] * sp.o + sp.d[0] * t, sp.r[1] * sp.o + sp.d[1] * t]; }
+  if (sp.k === 'end') { const t = Math.max(-R, Math.min(0, u)); return [sp.r[0] * sp.o + sp.d[0] * t, sp.r[1] * sp.o + sp.d[1] * t]; }
+  if (sp.k === 'wide') {
+    if (u < 0) return [sp.ra[0] * sp.o + sp.a[0] * Math.max(-R, u), sp.ra[1] * sp.o + sp.a[1] * Math.max(-R, u)];
+    return [sp.rb[0] * sp.o + sp.b[0] * Math.min(R, u), sp.rb[1] * sp.o + sp.b[1] * Math.min(R, u)];
+  }
+  const t = Math.max(0, Math.min(1, (u + R) / (2 * R))), v = 1 - t;
+  return [v * v * sp.p0[0] + 2 * v * t * sp.p1[0] + t * t * sp.p2[0], v * v * sp.p0[1] + 2 * v * t * sp.p1[1] + t * t * sp.p2[1]];
+}
+
+function samples(m) {
+  const R = T.ZONE_R;
+  const sp = SPECS[m];
+  if (!sp) return [];
+  const pts = [];
+  if (sp.k === 'wide') return null;
+  const [u0, u1] = sp.k === 'start' ? [0, R] : sp.k === 'end' ? [-R, 0] : [-R, R];
+  const n = 16;
+  for (let k = 0; k <= n; k++) pts.push(movePoint(m, u0 + (u1 - u0) * k / n));
+  return pts;
+}
+
+function sectorMask(din, dout) {
+  if (din === 8 && dout === 8) return 0;
+  if (din === 8) return 1 << dout;
+  if (dout === 8) return 1 << ((din + 4) % 8);
+  const e = (din + 4) % 8, x = dout;
+  if (e === x) return 255;
+  let m = 0, s = e;
+  for (let k = 0; k < 8; k++) { m |= 1 << s; if (s === x) break; s = (s + 7) % 8; }
+  return m;
+}
+
+// two cars conflict when their paths pass closer than this
+const CLEAR = 0.24;
+const TABLES = { plain: new Uint8Array(81 * 81), plainFull: new Uint8Array(81 * 81), round: new Uint8Array(81 * 81), roundFull: new Uint8Array(81 * 81) };
+(function buildTables() {
+  const pts = [], masks = [];
+  for (let m = 0; m < 81; m++) { pts[m] = samples(m); masks[m] = sectorMask(Math.floor(m / 9), m % 9); }
+  for (let m1 = 0; m1 < 81; m1++) for (let m2 = 0; m2 < 81; m2++) {
+    if (m1 === m2) continue;
+    const p1 = pts[m1], p2 = pts[m2];
+    let hit = false;
+    if (SPECS[m1] === null || SPECS[m2] === null) hit = false;
+    else if (p1 === null || p2 === null) hit = true;
+    else {
+      outer: for (const a of p1) for (const b of p2) if (Math.hypot(a[0] - b[0], a[1] - b[1]) < CLEAR) { hit = true; break outer; }
+    }
+    const rh = (masks[m1] & masks[m2]) !== 0;
+    const d1 = Math.floor(m1 / 9), d2 = Math.floor(m2 / 9);
+    TABLES.plainFull[m1 * 81 + m2] = hit ? 1 : 0;
+    TABLES.roundFull[m1 * 81 + m2] = rh ? 1 : 0;
+    const same = d1 === d2 && d1 < 8;
+    TABLES.plain[m1 * 81 + m2] = hit && !same ? 1 : 0;
+    TABLES.round[m1 * 81 + m2] = rh && !same ? 1 : 0;
+  }
+})();
+
+// sameEdge: both cars come in on the same lane, so they simply follow each other
+export function conflicts(node, m1, m2, sameEdge) {
+  const t = node.round ? (sameEdge ? TABLES.round : TABLES.roundFull) : (sameEdge ? TABLES.plain : TABLES.plainFull);
+  return t[m1 * 81 + m2] === 1;
+}
+
+// speed factor of a movement through a node
+export function moveFactor(node, din, dout) {
+  if (dout === 8 || din === 8) return 1;
+  if (node.round) return T.ROUNDABOUT_FACTOR;
+  const d = angleDiff(din, dout);
+  return d <= 2 ? T.TURN_FACTOR[d] : T.TURN_FACTOR_WIDE;
+}
+export function angleIdx(i, j) { return angleDiff(i, j); }

@@ -1,0 +1,49 @@
+[
+ {
+  "id": "plain",
+  "name": "Plain town",
+  "blurb": "Flat land with a park in the middle. Learn the basics with traffic lights.",
+  "file": "plain.json",
+  "unlock": null
+ },
+ {
+  "id": "oldtown",
+  "name": "Old town",
+  "blurb": "Tight blocks and many crossings. Roundabouts keep it moving.",
+  "file": "oldtown.json",
+  "unlock": {
+   "after": "plain",
+   "days": 15
+  }
+ },
+ {
+  "id": "river",
+  "name": "River city",
+  "blurb": "A river splits the town. Choose where to bridge it.",
+  "file": "river.json",
+  "unlock": {
+   "after": "oldtown",
+   "days": 15
+  }
+ },
+ {
+  "id": "ridge",
+  "name": "Ridge valley",
+  "blurb": "A hill ridge splits two valleys. Go round the north end or tunnel under.",
+  "file": "ridge.json",
+  "unlock": {
+   "after": "river",
+   "days": 15
+  }
+ },
+ {
+  "id": "sprawl",
+  "name": "Sprawl",
+  "blurb": "Four far-apart neighbourhoods and a river. Tie them together with highways.",
+  "file": "sprawl.json",
+  "unlock": {
+   "after": "ridge",
+   "days": 15
+  }
+ }
+]

@@ -1,0 +1,251 @@
+// Pointer input: drawing, erasing, tool previews, camera pan and zoom, undo history.
+// hooks: gesture(), active() -> bool, build(kind), tip(text|null, sx, sy), changed()
+const key = t => t[0] + ',' + t[1];
+const sign = Math.sign;
+
+export function snapStep(dx, dy) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  let sx = sign(dx), sy = sign(dy);
+  if (ax >= 2 * ay) sy = 0; else if (ay >= 2 * ax) sx = 0;
+  return [sx, sy];
+}
+
+export function createInput({ canvas, cam, sim, getGame, hooks }) {
+  const S = {
+    tool: 'road', ptrs: new Map(), stroke: null, pan: null, gesture: null, preview: null,
+    space: false, spaceUsed: false, history: [], mouse: [0, 0], hasMouse: false, tipTimer: 0,
+  };
+
+  const inMap = (g, t) => t[0] >= 0 && t[1] >= 0 && t[0] < g.map.w && t[1] < g.map.h;
+  function hasRoad(g, t) {
+    for (const l of g.links) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
+    for (const l of g.tunnels) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
+    for (const l of g.highways) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
+    return false;
+  }
+  function eraseTarget(g, t) {
+    if (hasRoad(g, t)) return t;
+    for (const l of g.lights) if (l.x === t[0] && l.y === t[1]) return t;
+    for (const r of g.roundabouts) if (Math.abs(r.x - t[0]) <= 1 && Math.abs(r.y - t[1]) <= 1) return [r.x, r.y];
+    return null;
+  }
+  function buildingAt(g, t) {
+    for (const h of g.houses) if (h.x === t[0] && h.y === t[1]) return true;
+    for (const w of g.works) if (t[0] >= w.x && t[0] < w.x + 2 && t[1] >= w.y && t[1] < w.y + 2) return true;
+    return false;
+  }
+  function roadCheck(g, t) {
+    if (!inMap(g, t)) return { ok: false, reason: 'Out of bounds' };
+    const c = g.map.terrain[t[1]][t[0]];
+    if (c !== '.' && c !== 'p') return { ok: false, reason: "Can't build here" };
+    if (buildingAt(g, t)) return { ok: false, reason: 'Building in the way' };
+    if (!hasRoad(g, t) && g.inventory.road <= 0) return { ok: false, reason: 'No road left' };
+    return { ok: true };
+  }
+
+  function showTip(text, sx, sy, ms = 1600) {
+    hooks.tip(text, sx, sy); clearTimeout(S.tipTimer);
+    if (text && ms) S.tipTimer = setTimeout(() => hooks.tip(null), ms);
+  }
+  function localPos(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+  // ----- line tools (bridge, tunnel, highway) -----
+  function snapEnd(g, a, t) {
+    const dx = t[0] - a[0], dy = t[1] - a[1];
+    if (!dx && !dy) return a;
+    const [sx, sy] = snapStep(dx, dy), n = Math.max(Math.abs(dx), Math.abs(dy));
+    let b = [a[0] + sx * n, a[1] + sy * n];
+    while (!inMap(g, b) && n > 0) { b = [b[0] - sx, b[1] - sy]; }
+    return b;
+  }
+  function lineAction(tool, a, b) {
+    const dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]), n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    if (tool === 'bridge') { const path = []; for (let i = 0; i <= n; i++) path.push([a[0] + dx * i, a[1] + dy * i]); return { type: 'bridge', path }; }
+    return { type: tool, a, b };
+  }
+
+  function setPreview(g, t, sx, sy) {
+    if (!g || !t || !inMap(g, t)) { S.preview = null; return; }
+    const tool = S.tool, st = S.stroke;
+    if (st && st.kind === 'line') {
+      const b = snapEnd(g, st.a, t); st.b = b;
+      if (b[0] === st.a[0] && b[1] === st.a[1]) { S.preview = { tool, cells: [st.a], ok: true }; return; }
+      const act = lineAction(tool, st.a, b), res = sim.canAct(g, act);
+      const cells = tool === 'bridge' ? act.path : [st.a, b];
+      S.preview = { tool, cells, line: [st.a, b], ok: res.ok }; st.res = res;
+      showTip(res.ok ? null : res.reason, sx, sy, 0);
+      return;
+    }
+    if (tool === 'road') {
+      const res = roadCheck(g, t); S.preview = { tool, cells: [t], ok: res.ok };
+      if (!st) showTip(res.ok ? null : res.reason, sx, sy, 0);
+    } else if (tool === 'erase') {
+      S.preview = { tool, cells: [t], ok: true }; showTip(null);
+    } else if (tool === 'light' || tool === 'roundabout') {
+      const res = sim.canAct(g, { type: tool, tile: t }); S.preview = { tool, cells: [t], ok: res.ok };
+      showTip(res.ok ? null : res.reason, sx, sy, 0);
+    } else { S.preview = { tool, cells: [t], ok: true }; showTip(null); }
+  }
+
+  // ----- road stroke -----
+  const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  function roadAdvance(g, t, sx, sy) {
+    const st = S.stroke, [wx, wy] = cam.toWorld(sx, sy);
+    const cx = wx / 32, cy = wy / 32;                       // cursor in tile units
+    for (let pass = 0; pass < 2; pass++) {
+      const vx = cx - (st.anchor[0] + .5), vy = cy - (st.anchor[1] + .5);
+      if (Math.hypot(vx, vy) < 0.75) return;
+      const ang = Math.atan2(vy, vx), sector = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+      if (st.dirIdx == null) st.dirIdx = sector;
+      else if (st.dirIdx !== sector) {
+        let diff = Math.abs(ang - st.dirIdx * Math.PI / 4) % (2 * Math.PI); if (diff > Math.PI) diff = 2 * Math.PI - diff;
+        if (diff > 0.56) { st.dirIdx = sector; st.anchor = st.last; if (pass === 0) continue; }
+      }
+      break;
+    }
+    const d = DIRS[st.dirIdx], dd = d[0] * d[0] + d[1] * d[1];
+    const vx = cx - (st.anchor[0] + .5), vy = cy - (st.anchor[1] + .5);
+    const want = Math.round((vx * d[0] + vy * d[1]) / dd);
+    let guard = 0;
+    while (guard++ < 80) {
+      const taken = ((st.last[0] - st.anchor[0]) * d[0] + (st.last[1] - st.anchor[1]) * d[1]) / dd;
+      if (taken >= want) break;
+      const next = [st.last[0] + d[0], st.last[1] + d[1]];
+      const fk = key(st.last) + '>' + key(next);
+      if (st.failKey === fk) break;
+      const newA = !hasRoad(g, st.last), newB = !hasRoad(g, next);
+      const res = sim.act(g, { type: 'road', from: st.last, to: next });
+      if (!res.ok) { st.failKey = fk; showTip(res.reason, sx, sy); break; }
+      st.failKey = null;
+      if (newA && !st.tiles.some(q => key(q) === key(st.last))) st.tiles.push(st.last);
+      if (newB && !st.tiles.some(q => key(q) === key(next))) st.tiles.push(next);
+      st.last = next; st.did = true; hooks.build('tick'); hooks.changed();
+      showTip(null);
+    }
+  }
+  function eraseAlong(g, t) {
+    const st = S.stroke; let [x, y] = st.last; const tx = t[0], ty = t[1];
+    const n = Math.max(Math.abs(tx - x), Math.abs(ty - y)), x0 = x, y0 = y;
+    for (let i = (st.first ? 0 : 1); i <= n; i++) {
+      const p = n ? [Math.round(x0 + (tx - x0) * i / n), Math.round(y0 + (ty - y0) * i / n)] : [x0, y0];
+      const tgt = eraseTarget(g, p);
+      if (tgt) { const res = sim.act(g, { type: 'erase', tile: tgt }); if (res.ok) { st.did = true; hooks.build('untick'); hooks.changed(); } }
+    }
+    st.first = false; st.last = t;
+  }
+
+  // ----- pointer events -----
+  function onDown(e) {
+    hooks.gesture();
+    const [sx, sy] = localPos(e); S.mouse = [sx, sy]; S.hasMouse = true;
+    if (e.pointerType === 'touch') {
+      S.ptrs.set(e.pointerId, [sx, sy]);
+      if (S.ptrs.size >= 2) { S.stroke = null; beginGesture(); canvas.setPointerCapture(e.pointerId); return; }
+    }
+    if (!hooks.active()) return;
+    canvas.setPointerCapture(e.pointerId);
+    if (e.button === 1 || (e.button === 0 && S.space)) { S.pan = { x: sx, y: sy }; if (S.space) S.spaceUsed = true; e.preventDefault(); return; }
+    const g = getGame(); if (!g) return;
+    const t = cam.tileAt(sx, sy);
+    if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
+    if (e.button !== 0 && e.pointerType !== 'touch') return;
+    const tool = S.tool;
+    if (tool === 'road') S.stroke = { kind: 'road', last: t, anchor: t, dirIdx: null, tiles: [], did: false, id: e.pointerId };
+    else if (tool === 'erase') { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); }
+    else if (tool === 'light' || tool === 'roundabout') S.stroke = { kind: 'click', t, id: e.pointerId };
+    else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };
+    setPreview(g, t, sx, sy);
+  }
+
+  function onMove(e) {
+    const [sx, sy] = localPos(e); S.mouse = [sx, sy]; S.hasMouse = true;
+    if (e.pointerType === 'touch' && S.ptrs.has(e.pointerId)) S.ptrs.set(e.pointerId, [sx, sy]);
+    if (S.gesture && S.ptrs.size >= 2) { updateGesture(); return; }
+    if (S.pan) { cam.pan(sx - S.pan.x, sy - S.pan.y); S.pan.x = sx; S.pan.y = sy; return; }
+    const g = getGame(); if (!g || !hooks.active()) return;
+    const t = cam.tileAt(sx, sy), st = S.stroke;
+    if (st && st.id === e.pointerId) {
+      if (st.kind === 'road') roadAdvance(g, t, sx, sy);
+      else if (st.kind === 'erase') eraseAlong(g, t);
+      else if (st.kind === 'click' && (t[0] !== st.t[0] || t[1] !== st.t[1])) { st.t = t; }
+      setPreview(g, t, sx, sy);
+    } else if (e.pointerType !== 'touch') setPreview(g, t, sx, sy);
+  }
+
+  function onUp(e) {
+    S.ptrs.delete(e.pointerId);
+    if (S.gesture && S.ptrs.size < 2) { S.gesture = null; }
+    if (S.pan && (e.button === 1 || e.button === 0)) { S.pan = null; }
+    const st = S.stroke; if (!st || st.id !== e.pointerId) return;
+    S.stroke = null;
+    const g = getGame(); if (!g) return;
+    const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
+    if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
+    else if (st.kind === 'click') {
+      const act = { type: S.tool, tile: t }, res = sim.act(g, act);
+      if (res.ok) { pushHistory({ type: S.tool, tile: t }); hooks.changed(); } else showTip(res.reason, sx, sy);
+    } else if (st.kind === 'line') {
+      const b = snapEnd(g, st.a, t);
+      if (b[0] === st.a[0] && b[1] === st.a[1]) { showTip(null); }
+      else {
+        const act = lineAction(S.tool, st.a, b), res = sim.act(g, act);
+        if (res.ok) { pushHistory({ type: S.tool, act }); hooks.changed(); } else showTip(res.reason, sx, sy);
+      }
+    }
+    if (e.pointerType === 'touch') S.preview = null; else setPreview(g, t, sx, sy);
+  }
+
+  function beginGesture() {
+    const p = [...S.ptrs.values()];
+    S.gesture = { d: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mx: (p[0][0] + p[1][0]) / 2, my: (p[0][1] + p[1][1]) / 2 };
+    S.preview = null; hooks.tip(null);
+  }
+  function updateGesture() {
+    const p = [...S.ptrs.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2, gs = S.gesture;
+    cam.pan(mx - gs.mx, my - gs.my); cam.zoomAt(mx, my, d / gs.d); gs.d = d; gs.mx = mx; gs.my = my;
+  }
+  function onWheel(e) {
+    e.preventDefault(); const [sx, sy] = localPos(e);
+    cam.zoomAt(sx, sy, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
+    const g = getGame(); if (g && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(sx, sy), sx, sy);
+  }
+  function onLeave(e) { if (!S.stroke && e.pointerType !== 'touch') { S.preview = null; hooks.tip(null); } }
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', e => { S.ptrs.delete(e.pointerId); S.stroke = null; S.pan = null; S.gesture = null; });
+  canvas.addEventListener('pointerleave', onLeave);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.style.touchAction = 'none';
+
+  // ----- history and undo -----
+  function pushHistory(item) { S.history.push(item); if (S.history.length > 12) S.history.shift(); }
+  function undo() {
+    const g = getGame(); if (!g || !S.history.length) return false;
+    const h = S.history.pop();
+    const erase = t => sim.act(g, { type: 'erase', tile: t });
+    let res = { ok: true };
+    if (h.type === 'road') { for (const t of [...h.tiles].reverse()) { const r = erase(t); if (!r.ok) res = r; } }
+    else if (h.type === 'bridge') res = h.act.path.length > 2 ? erase(h.act.path[1]) : { ok: false, reason: "Can't undo that, erase it" };
+    else if (h.type === 'tunnel') {
+      const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
+      res = erase([a[0] + dx, a[1] + dy]);
+    } else res = { ok: false, reason: "Can't undo that, erase it" };
+    if (res.ok) { hooks.build('untick'); hooks.changed(); }
+    else showTip(res.reason, S.mouse[0], S.mouse[1]);
+    return res.ok;
+  }
+
+  return {
+    state: S,
+    get tool() { return S.tool; },
+    setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
+    get preview() { return S.preview; },
+    clearHistory() { S.history.length = 0; S.stroke = null; S.preview = null; },
+    undo,
+    refreshPreview() { const g = getGame(); if (g && S.hasMouse && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(S.mouse[0], S.mouse[1]), S.mouse[0], S.mouse[1]); },
+    cancel() { S.stroke = null; S.preview = null; S.pan = null; hooks.tip(null); },
+  };
+}

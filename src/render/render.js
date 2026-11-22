@@ -1,0 +1,418 @@
+import { T, RW, LANE, HLANE, C, COL, MARK, glyph, doorTile } from './palette.js';
+
+const TAU = Math.PI * 2;
+const P = (x, y) => [(x + .5) * T, (y + .5) * T];
+
+function glowSprite(color, r) {
+  const s = Math.ceil(r * 2 * 3), c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  return c;
+}
+function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+const tcell = (m, x, y) => (x < 0 || y < 0 || x >= m.w || y >= m.h) ? '#' : (m.terrain[y][x] || '#');
+
+export function createRenderer(canvas) {
+  const ctx = canvas.getContext('2d');
+  let dpr = 1, vw = 800, vh = 600;
+  const sprites = {
+    head: glowSprite('rgba(255,241,193,.75)', 5), tail: glowSprite('rgba(255,75,58,.8)', 5),
+    ghost: glowSprite('rgba(255,255,255,.5)', 6),
+  };
+  const st = {
+    prev: new Map(), last: new Map(), ghosts: [], seen: new Map(), pulses: new Map(),
+    newWorks: new Set(), roadSig: '', road: null, mapKey: null,
+  };
+  const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5); vw = window.innerWidth; vh = window.innerHeight;
+    canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+    canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
+    return [vw, vh];
+  }
+  function reset(game) {
+    st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.roadSig = ''; st.ghostInit = false;
+    if (game) { for (const h of game.houses) st.seen.set('h' + h.id, -1e9); for (const w of game.works) st.seen.set('w' + w.id, -1e9); }
+  }
+  function snapshot(game) { st.prev.clear(); for (const c of game.cars) st.prev.set(c.id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy }); }
+  const pulse = (workId, now) => st.pulses.set(workId, now);
+  const markNew = (workId) => st.newWorks.add(workId);
+
+  // ---------- terrain ----------
+  function rr(x, y, w, h, rad) { ctx.beginPath(); if (rad.some(Boolean)) ctx.roundRect(x, y, w, h, rad); else ctx.rect(x, y, w, h); }
+  function drawTerrain(game, x0, y0, x1, y1, zoom, now) {
+    const m = game.map, R = 11;
+    const radii = (same, x, y, e) => {
+      const u = same(x, y - 1), d = same(x, y + 1), l = same(x - 1, y), r = same(x + 1, y);
+      const q = (a, b, dg) => (!a && !b && !dg) ? R + e : 0;
+      return [q(u, l, same(x - 1, y - 1)), q(u, r, same(x + 1, y - 1)), q(d, r, same(x + 1, y + 1)), q(d, l, same(x - 1, y + 1))];
+    };
+    // ground and edge tiles
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, m.w * T, m.h * T);
+    ctx.fillStyle = C.edgeTile;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tcell(m, x, y) === '#' && x >= 0 && y >= 0 && x < m.w && y < m.h) ctx.fillRect(x * T, y * T, T, T);
+    // parks
+    const isP = (x, y) => tcell(m, x, y) === 'p';
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!isP(x, y)) continue;
+      ctx.fillStyle = C.park; rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isP, x, y, .5)); ctx.fill();
+    }
+    ctx.fillStyle = C.tree;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!isP(x, y)) continue;
+      for (let i = 0; i < 2; i++) { const a = hash(x * 3 + i, y), b = hash(x, y * 3 + i + 7); ctx.beginPath(); ctx.arc((x + .2 + a * .6) * T, (y + .2 + b * .6) * T, 3.5 + hash(x + i, y + 5) * 2.5, 0, TAU); ctx.fill(); }
+    }
+    // hills
+    const isH = (x, y) => tcell(m, x, y) === '^';
+    ctx.fillStyle = C.hill;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!isH(x, y)) continue;
+      rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isH, x, y, .5)); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1; ctx.lineCap = 'round';
+    for (const k of [7, 13]) {
+      ctx.beginPath();
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!isH(x, y)) continue;
+        const px = x * T, py = y * T, u = isH(x, y - 1), d = isH(x, y + 1), l = isH(x - 1, y), r = isH(x + 1, y);
+        if (!u) { const a = (l && !isH(x - 1, y - 1)) ? 0 : k, b = (r && !isH(x + 1, y - 1)) ? T : T - k; ctx.moveTo(px + a, py + k); ctx.lineTo(px + b, py + k); }
+        if (!d) { const a = (l && !isH(x - 1, y + 1)) ? 0 : k, b = (r && !isH(x + 1, y + 1)) ? T : T - k; ctx.moveTo(px + a, py + T - k); ctx.lineTo(px + b, py + T - k); }
+        if (!l) { const a = (u && !isH(x - 1, y - 1)) ? 0 : k, b = (d && !isH(x - 1, y + 1)) ? T : T - k; ctx.moveTo(px + k, py + a); ctx.lineTo(px + k, py + b); }
+        if (!r) { const a = (u && !isH(x + 1, y - 1)) ? 0 : k, b = (d && !isH(x + 1, y + 1)) ? T : T - k; ctx.moveTo(px + T - k, py + a); ctx.lineTo(px + T - k, py + b); }
+      }
+      ctx.stroke();
+    }
+    // water: edge pass then fill pass
+    const isW = (x, y) => tcell(m, x, y) === '~';
+    ctx.fillStyle = C.waterEdge;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!isW(x, y)) continue; rr(x * T - 2.5, y * T - 2.5, T + 5, T + 5, radii(isW, x, y, 2.5)); ctx.fill();
+    }
+    ctx.fillStyle = C.water;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!isW(x, y)) continue; rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isW, x, y, .5)); ctx.fill();
+    }
+    // grid dots, only up close
+    if (zoom > 0.45) {
+      ctx.fillStyle = 'rgba(255,255,255,.045)';
+      for (let y = Math.max(0, y0); y <= Math.min(m.h, y1 + 1); y++) for (let x = Math.max(0, x0); x <= Math.min(m.w, x1 + 1); x++) ctx.fillRect(x * T - 1, y * T - 1, 2, 2);
+    }
+    // map bounds
+    ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-2, -2, m.w * T + 4, m.h * T + 4, 12); ctx.stroke();
+  }
+
+  // ---------- roads ----------
+  function buildRoads(game) {
+    let sig = game.links.length * 7 + game.map.w;
+    for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0)) | 0;
+    if (sig === st.roadSig && st.road) return st.road;
+    st.roadSig = sig;
+    const W = game.map.w, adj = new Map();
+    const add = (a, b) => { const k = a[1] * W + a[0]; if (!adj.has(k)) adj.set(k, { x: a[0], y: a[1], n: [] }); const o = adj.get(k); if (!o.n.some(n => n[0] === b[0] && n[1] === b[1])) o.n.push(b); };
+    for (const l of game.links) { add(l.a, l.b); add(l.b, l.a); }
+    const path = new Path2D();
+    for (const t of adj.values()) {
+      const c = P(t.x, t.y), mids = t.n.map(n => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; });
+      if (t.n.length === 2) {
+        const d0 = [t.n[0][0] - t.x, t.n[0][1] - t.y], d1 = [t.n[1][0] - t.x, t.n[1][1] - t.y];
+        path.moveTo(mids[0][0], mids[0][1]);
+        if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) path.lineTo(mids[1][0], mids[1][1]);
+        else path.quadraticCurveTo(c[0], c[1], mids[1][0], mids[1][1]);
+      } else for (const m of mids) { path.moveTo(c[0], c[1]); path.lineTo(m[0], m[1]); }
+    }
+    const rails = [];
+    for (const l of game.links) if (l.kind === 'bridge') rails.push(l);
+    st.road = { path, rails };
+    return st.road;
+  }
+
+  function drawDriveways(game) {
+    ctx.lineCap = 'round'; ctx.strokeStyle = C.road; ctx.lineWidth = 7;
+    ctx.beginPath();
+    for (const h of game.houses) { const d = doorTile(h, false), a = P(h.x, h.y), b = P(d[0], d[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+    for (const w of game.works) {
+      const d = doorTile(w, true), b = P(d[0], d[1]), dir = w.door;
+      ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - dir[0] * T * .8, b[1] - dir[1] * T * .8);
+    }
+    ctx.stroke();
+  }
+
+  function drawRoadLayer(game, now) {
+    const r = buildRoads(game);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    // tunnel stubs (edge pass folded in below)
+    ctx.strokeStyle = C.roadEdge; ctx.lineWidth = RW + 3; ctx.stroke(r.path);
+    drawDriveways(game);
+    ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke(r.path);
+    ctx.setLineDash([6, 8]); ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke(r.path); ctx.setLineDash([]);
+    // bridge rails (over water only)
+    ctx.strokeStyle = C.rail; ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath();
+    const m = game.map;
+    for (const l of r.rails) {
+      let a = P(l.a[0], l.a[1]), b = P(l.b[0], l.b[1]);
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (tcell(m, l.a[0], l.a[1]) !== '~') a = mid;
+      if (tcell(m, l.b[0], l.b[1]) !== '~') b = mid;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1) continue;
+      const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len, o = RW / 2 + 3;
+      for (const s of [-1, 1]) { ctx.moveTo(a[0] + nx * o * s, a[1] + ny * o * s); ctx.lineTo(b[0] + nx * o * s, b[1] + ny * o * s); }
+    }
+    ctx.stroke(); ctx.lineCap = 'round';
+    // tunnels
+    for (const t of game.tunnels) {
+      const a = P(t.a[0], t.a[1]), b = P(t.b[0], t.b[1]);
+      ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      for (const [p, q] of [[a, b], [b, a]]) {
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
+        const bx = p[0] + ux * T * .55, by = p[1] + uy * T * .55;
+        for (const [col, w] of [[C.roadEdge, RW + 3], [C.road, RW]]) {
+          const g = ctx.createLinearGradient(p[0], p[1], bx + ux * T * .5, by + uy * T * .5);
+          g.addColorStop(0, col); g.addColorStop(.52, col); g.addColorStop(1, 'rgba(35,42,62,0)');
+          ctx.strokeStyle = g; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(bx + ux * T * .5, by + uy * T * .5); ctx.stroke();
+        }
+        ctx.fillStyle = '#05070d'; ctx.beginPath();
+        ctx.arc(bx, by, RW * .85, Math.atan2(uy, ux) - Math.PI / 2, Math.atan2(uy, ux) + Math.PI / 2); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(bx, by, RW * .85, Math.atan2(uy, ux) - Math.PI / 2, Math.atan2(uy, ux) + Math.PI / 2); ctx.stroke();
+      }
+    }
+    // roundabouts
+    for (const rb of game.roundabouts) {
+      const [rx, ry] = P(rb.x, rb.y);
+      ctx.beginPath(); ctx.arc(rx, ry, T * 1.05, 0, TAU); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = RW + 3; ctx.stroke();
+      ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke();
+      ctx.beginPath(); ctx.arc(rx, ry, T * .62, 0, TAU); ctx.fillStyle = C.park; ctx.fill(); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    // smart lights
+    for (const l of game.lights) {
+      const [lx, ly] = P(l.x, l.y), o = T * .5;
+      const ns = l.phase === 'ns', ew = l.phase === 'ew';
+      const dots = [[-o, -o, ns], [o, o, ns], [o, -o, ew], [-o, o, ew]];
+      for (const [ox, oy, go] of dots) {
+        const c = go ? C.go : C.tail; ctx.fillStyle = c;
+        ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, lx + ox - 5, ly + oy - 5, 10, 10); ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.arc(lx + ox, ly + oy, 2.1, 0, TAU); ctx.fill();
+      }
+    }
+  }
+
+  // ---------- highways ----------
+  function highwayPoly(h) {
+    const a = P(h.a[0], h.a[1]), b = P(h.b[0], h.b[1]);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = -uy, ny = ux;
+    const taper = Math.min(T * 2, L / 2), pts = [[0, RW / 2], [taper, T / 2], [L - taper, T / 2], [L, RW / 2]];
+    const left = pts.map(([s, w]) => [a[0] + ux * s + nx * w, a[1] + uy * s + ny * w]);
+    const right = pts.map(([s, w]) => [a[0] + ux * s - nx * w, a[1] + uy * s - ny * w]).reverse();
+    return { a, b, left, right, ux, uy, nx, ny, L, taper };
+  }
+  function polyPath(p, dx = 0, dy = 0) {
+    ctx.beginPath(); const all = [...p.left, ...p.right];
+    ctx.moveTo(all[0][0] + dx, all[0][1] + dy); for (let i = 1; i < all.length; i++) ctx.lineTo(all[i][0] + dx, all[i][1] + dy); ctx.closePath();
+  }
+  function drawHighways(game) {
+    for (const h of game.highways) {
+      const p = highwayPoly(h);
+      ctx.save(); ctx.filter = 'none'; ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 9; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 7;
+      ctx.fillStyle = C.hwy; ctx.lineJoin = 'round'; polyPath(p); ctx.fill(); ctx.restore();
+      ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
+      ctx.strokeStyle = C.rail; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+      ctx.beginPath(); for (const side of [p.left, p.right]) { ctx.moveTo(side[0][0], side[0][1]); for (const q of side) ctx.lineTo(q[0], q[1]); } ctx.stroke();
+      ctx.setLineDash([7, 9]); ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1.4; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(p.a[0] + p.ux * p.taper, p.a[1] + p.uy * p.taper); ctx.lineTo(p.b[0] - p.ux * p.taper, p.b[1] - p.uy * p.taper); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'round';
+    }
+  }
+
+  // ---------- cars ----------
+  function drawCar(x, y, dx, dy, brake, col, alpha) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(dy, dx)); if (alpha < 1) ctx.globalAlpha = alpha;
+    if (!brake) { ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(4, -2.4); ctx.lineTo(24, -6.5); ctx.lineTo(24, 6.5); ctx.lineTo(4, 2.4); ctx.fill(); }
+    ctx.fillStyle = C.body; ctx.beginPath(); ctx.roundRect(-5, -3, 10, 6, 2); ctx.fill();
+    ctx.fillStyle = col + 'b0'; ctx.fill();
+    const g = ctx.globalAlpha;
+    ctx.globalAlpha = g * .8; for (const s of [-1.8, 1.8]) ctx.drawImage(sprites.head, 4.4 - 5, s - 5, 10, 10);
+    const tr = brake ? 15 : 9; ctx.globalAlpha = g * (brake ? 1 : .75);
+    for (const s of [-1.8, 1.8]) ctx.drawImage(sprites.tail, -4.7 - tr / 2, s - tr / 2, tr, tr);
+    ctx.globalAlpha = g; ctx.fillStyle = C.head;
+    for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(4.4, s, 1.05, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = C.tail;
+    for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(-4.7, s, brake ? 1.45 : .9, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+  function carState(c, alpha) {
+    const p = st.prev.get(c.id);
+    if (!p || alpha >= 1 || Math.abs(p.x - c.x) + Math.abs(p.y - c.y) > 2) return { x: c.x, y: c.y, dx: c.dx, dy: c.dy };
+    let dx = p.dx + (c.dx - p.dx) * alpha, dy = p.dy + (c.dy - p.dy) * alpha; const l = Math.hypot(dx, dy) || 1;
+    return { x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha, dx: dx / l, dy: dy / l };
+  }
+  function drawCars(game, layerSet, alpha, now) {
+    for (const c of game.cars) {
+      if (!layerSet.includes(c.layer)) continue;
+      const s = carState(c, alpha), off = c.layer === 'highway' ? HLANE : LANE;
+      const px = s.x * T - s.dy * off, py = s.y * T + s.dx * off;
+      if (c.layer === 'tunnel') { ctx.globalAlpha = .12; ctx.drawImage(sprites.ghost, px - 9, py - 9, 18, 18); ctx.globalAlpha = 1; continue; }
+      const born = st.seen.get('c' + c.id), age = born == null ? 1e9 : now - born;
+      drawCar(px, py, s.dx, s.dy, c.braking, COL[c.colour] || '#aaa', Math.min(1, age / 250));
+    }
+  }
+  function trackCars(game, now) {
+    const cur = new Map();
+    for (const c of game.cars) {
+      cur.set(c.id, c);
+      if (!st.seen.has('c' + c.id)) st.seen.set('c' + c.id, st.ghostInit ? now : -1e9);
+    }
+    for (const [id, c] of st.last) if (!cur.has(id)) { st.seen.delete('c' + id); if (c.layer !== 'tunnel') st.ghosts.push({ ...c, t0: now }); }
+    st.last.clear(); for (const [id, c] of cur) st.last.set(id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy, colour: c.colour, layer: c.layer, braking: false });
+    st.ghostInit = true;
+    if (st.ghosts.length > 80) st.ghosts.splice(0, st.ghosts.length - 80);
+  }
+  function drawGhosts(now) {
+    st.ghosts = st.ghosts.filter(g => now - g.t0 < 320);
+    for (const g of st.ghosts) {
+      const off = g.layer === 'highway' ? HLANE : LANE;
+      drawCar(g.x * T - g.dy * off, g.y * T + g.dx * off, g.dx, g.dy, false, COL[g.colour] || '#aaa', 1 - (now - g.t0) / 320);
+    }
+  }
+
+  // ---------- buildings ----------
+  const ease = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+  function drawHouses(game, now) {
+    for (const h of game.houses) {
+      const key = 'h' + h.id; if (!st.seen.has(key)) st.seen.set(key, now);
+      const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc', hs = T * .72 * (.6 + .4 * e);
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.fillStyle = C.bg; ctx.beginPath(); ctx.roundRect(cx - hs / 2, cy - hs / 2, hs, hs, 5); ctx.fill();
+      ctx.fillStyle = c + '22'; ctx.fill();
+      ctx.shadowColor = c; ctx.shadowBlur = 10; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+      ctx.shadowBlur = 6; glyph(ctx, MARK[h.colour], cx, cy, T * .16 * e, c); ctx.shadowBlur = 0;
+      ctx.restore();
+      if (e < 1) appearRing(cx, cy, T * .72, c, e);
+    }
+  }
+  function appearRing(cx, cy, size, c, e) {
+    ctx.save(); ctx.globalAlpha = (1 - e) * .8; ctx.strokeStyle = c; ctx.lineWidth = 1.6;
+    const s = size * (.8 + e * .9); ctx.beginPath(); ctx.roundRect(cx - s / 2, cy - s / 2, s, s, s * .25); ctx.stroke(); ctx.restore();
+  }
+  function drawWorks(game, now) {
+    for (const w of game.works) {
+      const key = 'w' + w.id; if (!st.seen.has(key)) st.seen.set(key, now);
+      const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', ws = T * 1.72 * (.6 + .4 * e);
+      const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350), gs = T * .3 * (1 + .35 * pk * pk) * e;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.fillStyle = C.bg; ctx.beginPath(); ctx.roundRect(cx - ws / 2, cy - ws / 2, ws, ws, 9); ctx.fill();
+      ctx.fillStyle = c + '1c'; ctx.fill();
+      ctx.shadowColor = c; ctx.shadowBlur = 16; ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = c + '30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(cx - ws / 2 + 6, cy - ws / 2 + 6, ws - 12, ws - 12, 5); ctx.stroke();
+      if (w.tier === 2) { ctx.strokeStyle = c + '88'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(cx - ws / 2 - 4, cy - ws / 2 - 4, ws + 8, ws + 8, 12); ctx.stroke(); }
+      ctx.shadowColor = c; ctx.shadowBlur = 8 + pk * 8; glyph(ctx, MARK[w.colour], cx, cy, gs, c); ctx.shadowBlur = 0;
+      ctx.restore();
+      if (e < 1) appearRing(cx, cy, T * 1.72, c, e);
+    }
+  }
+  function drawRingsAndLabels(game, now, zoom) {
+    const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
+    ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const k = Math.max(1, .8 / zoom);
+    for (const w of game.works) {
+      const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
+      const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 3;
+      const isNew = st.newWorks.has(w.id) && !(w.trips > 0);
+      if (isNew) ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
+      if (w.ring > 0) {
+        const bad = w.ring > .75; ctx.save(); if (bad) ctx.globalAlpha = e * pulse;
+        ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        ctx.shadowColor = bad ? C.danger : c; ctx.shadowBlur = bad ? 14 : 6; ctx.stroke(); ctx.restore();
+      }
+      const label = isNew ? 'new' : String(w.trips), ly = cy - R - 11 * k;
+      ctx.save(); ctx.translate(cx, ly); ctx.scale(k, k);
+      const lw = ctx.measureText(label).width + 14;
+      ctx.fillStyle = 'rgba(12,16,32,.85)'; ctx.beginPath(); ctx.roundRect(-lw / 2, -9, lw, 18, 9); ctx.fill();
+      ctx.strokeStyle = c + '66'; ctx.lineWidth = 1; if (isNew) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = isNew ? c : C.text; ctx.fillText(label, 0, .5);
+      ctx.restore(); ctx.restore();
+    }
+  }
+
+  // ---------- preview and tutorial ----------
+  function drawPreview(pv) {
+    if (!pv) return;
+    const col = pv.ok ? '255,241,193' : '138,146,178';
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (pv.line) {
+      const a = P(pv.line[0][0], pv.line[0][1]), b = P(pv.line[1][0], pv.line[1][1]);
+      ctx.strokeStyle = `rgba(${col},.22)`; ctx.lineWidth = pv.tool === 'highway' ? T : RW;
+      if (pv.tool === 'tunnel') ctx.setLineDash([4, 6]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    for (const [x, y] of pv.cells) {
+      ctx.fillStyle = `rgba(${col},${pv.ok ? .24 : .12})`; ctx.strokeStyle = `rgba(${col},${pv.ok ? .85 : .5})`; ctx.lineWidth = 1.5; ctx.setLineDash(pv.ok ? [] : [3, 3]);
+      ctx.beginPath(); ctx.roundRect(x * T + 3, y * T + 3, T - 6, T - 6, 8); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+      if (pv.tool === 'erase') { ctx.beginPath(); const [cx, cy] = P(x, y); ctx.moveTo(cx - 5, cy - 5); ctx.lineTo(cx + 5, cy + 5); ctx.moveTo(cx + 5, cy - 5); ctx.lineTo(cx - 5, cy + 5); ctx.stroke(); }
+      if (pv.tool === 'roundabout') { const [cx, cy] = P(x, y); ctx.beginPath(); ctx.arc(cx, cy, T * 1.05, 0, TAU); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+  function drawTutorial(tu, now) {
+    if (!tu) return;
+    const a = P(tu.from[0], tu.from[1]), b = P(tu.to[0], tu.to[1]);
+    // route made of straight and 45-degree steps
+    const pts = [a]; let x = tu.from[0], y = tu.from[1], guard = 0;
+    while ((x !== tu.to[0] || y !== tu.to[1]) && guard++ < 100) {
+      const dx = tu.to[0] - x, dy = tu.to[1] - y, ax = Math.abs(dx), ay = Math.abs(dy);
+      let sx = Math.sign(dx), sy = Math.sign(dy);
+      if (ax >= 2 * ay) sy = 0; else if (ay >= 2 * ax) sx = 0;
+      x += sx; y += sy; pts.push(P(x, y));
+    }
+    let len = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); len += l; }
+    const period = 3200, ph = (now % period) / period, move = Math.min(1, Math.max(0, (ph - .15) / .6)), press = ph < .15 ? ph / .15 : ph < .75 ? 1 : 1 - (ph - .75) / .25;
+    let d = move * len, hx = pts[0][0], hy = pts[0][1];
+    for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const t = seg[i] ? Math.min(1, d / seg[i]) : 0; hx = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t; hy = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t; break; } d -= seg[i]; }
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(255,241,193,.28)'; ctx.lineWidth = RW; ctx.beginPath();
+    let dd = move * len; ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 0; i < seg.length && dd > 0; i++) { const t = Math.min(1, dd / seg[i]); ctx.lineTo(pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t); dd -= seg[i]; }
+    ctx.stroke();
+    ctx.globalAlpha = Math.min(1, press * 1.4) * .95;
+    ctx.translate(hx, hy);
+    ctx.fillStyle = 'rgba(255,241,193,.22)'; ctx.strokeStyle = '#fff1c1'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 11 - press * 2, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,241,193,.9)'; ctx.beginPath(); ctx.roundRect(-3.5, 2, 7, 22, 3.5); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-8, 15, 17, 14, 6); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- frame ----------
+  function draw(f) {
+    const { game, cam, now, alpha } = f;
+    const z = cam.zoom;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, vw, vh);
+    if (!game) return;
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (vw / 2 - cam.x * z), dpr * (vh / 2 - cam.y * z));
+    const [wx0, wy0] = cam.toWorld(0, 0), [wx1, wy1] = cam.toWorld(vw, vh);
+    const x0 = Math.floor(wx0 / T) - 1, y0 = Math.floor(wy0 / T) - 1, x1 = Math.ceil(wx1 / T) + 1, y1 = Math.ceil(wy1 / T) + 1;
+    trackCars(game, now);
+    drawTerrain(game, x0, y0, x1, y1, z, now);
+    drawRoadLayer(game, now);
+    drawCars(game, ['surface', 'tunnel'], alpha, now);
+    drawGhosts(now);
+    drawHouses(game, now); drawWorks(game, now);
+    drawHighways(game);
+    drawCars(game, ['highway'], alpha, now);
+    drawRingsAndLabels(game, now, z);
+    drawPreview(f.preview);
+    drawTutorial(f.tutorial, now);
+    // vignette
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * .35, vw / 2, vh / 2, Math.max(vw, vh) * .75);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
+    if (f.dim) { ctx.fillStyle = `rgba(6,8,16,${f.dim})`; ctx.fillRect(0, 0, vw, vh); }
+  }
+
+  return { resize, reset, snapshot, pulse, markNew, draw };
+}

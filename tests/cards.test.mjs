@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, step, act, canAct, drainEvents } from '../src/sim/game.js';
+import { openOffer, poolFor, makeCard } from '../src/sim/cards.js';
+import { demandRate } from '../src/sim/demand.js';
+import * as T from '../src/tuning.js';
+import { blankMap, line, loadMap, run } from './_util.mjs';
+
+const mkGame = (terrainFn, seed = 1, over = {}) => {
+  const m = blankMap(30, 20, over);
+  if (terrainFn) terrainFn(m.terrain);
+  return createGame(m, seed, { noSpawn: true });
+};
+
+test('pool follows the terrain: bridges need water, tunnels need hill or water', () => {
+  const flat = blankMap(30, 20);
+  assert.deepEqual(poolFor({}, flat.terrain).sort(), ['highway', 'light', 'roundabout']);
+  const water = blankMap(30, 20); water.terrain[5] = '..~~'.padEnd(30, '.');
+  assert.deepEqual(poolFor({}, water.terrain).sort(), ['bridge', 'highway', 'light', 'roundabout', 'tunnel']);
+  const hill = blankMap(30, 20); hill.terrain[5] = '..^^'.padEnd(30, '.');
+  assert.deepEqual(poolFor({}, hill.terrain).sort(), ['highway', 'light', 'roundabout', 'tunnel']);
+  assert.deepEqual(poolFor(loadMap('plain'), loadMap('plain').terrain).sort(), ['highway', 'light', 'roundabout']);
+  assert.ok(poolFor({ mainTool: 'bridge' }, loadMap('river').terrain).includes('bridge'));
+  assert.ok(poolFor({ mainTool: 'tunnel' }, loadMap('ridge').terrain).includes('tunnel'));
+});
+
+test('an offer is 3 different cards, and every card is something the map can use', () => {
+  const g = mkGame((t) => { t[5] = '..^^~~'.padEnd(30, '.'); });
+  const pool = poolFor(g.def, g.map.terrain);
+  for (let i = 0; i < 300; i++) {
+    g.offer = null; g.rng.s = 1000 + i;
+    openOffer(g);
+    assert.equal(g.offer.length, 3);
+    assert.equal(new Set(g.offer.map((c) => c.title)).size, 3);
+    for (const c of g.offer) {
+      assert.ok(['light', 'roundabout', 'bridge', 'tunnel', 'highway', 'road'].includes(c.tool));
+      assert.equal(typeof c.title, 'string');
+      assert.equal(typeof c.give, 'string');
+      assert.ok(c.downside === null || typeof c.downside === 'string');
+      assert.ok(Number.isInteger(c.road));
+      if (c.tool !== 'road') assert.ok(pool.includes(c.tool));
+    }
+    assert.ok(g.offer.filter((c) => c.downside).length <= 1, 'at most one downside');
+  }
+});
+
+test('the main tool shows up twice as often, downsides about one offer in five', () => {
+  const g = mkGame(null, 1, { mainTool: 'roundabout' });
+  const n = 4000;
+  const count = { light: 0, roundabout: 0, highway: 0, road: 0 };
+  let down = 0;
+  for (let i = 0; i < n; i++) {
+    g.offer = null; g.rng.s = 7 + i * 13;
+    openOffer(g);
+    for (const c of g.offer) { if (c.downside) down++; else count[c.tool]++; }
+  }
+  assert.ok(count.roundabout > count.light * 1.2, JSON.stringify(count));
+  assert.ok(count.roundabout > count.highway * 1.2 && count.roundabout > count.road * 1.2, JSON.stringify(count));
+  assert.ok(down / n > 0.15 && down / n < 0.25, 'downside rate ' + down / n);
+});
+
+test('card amounts: light +15, roundabout +10, bridge +15, tunnel +10, highway +0, road pack 40', () => {
+  assert.equal(makeCard('light').road, 15);
+  assert.equal(makeCard('roundabout').road, 10);
+  assert.equal(makeCard('bridge').road, 15);
+  assert.equal(makeCard('tunnel').road, 10);
+  assert.equal(makeCard('highway').road, 0);
+  assert.equal(makeCard('road').road, 40);
+  const g = mkGame(null, 1, { startRoad: 0 });
+  g.offer = [makeCard('light'), makeCard('highway'), makeCard('road')];
+  assert.deepEqual(act(g, { type: 'pick', index: 0 }), { ok: true });
+  assert.equal(g.inventory.light, 1); assert.equal(g.inventory.road, 15); assert.equal(g.offer, null);
+  g.offer = [makeCard('light'), makeCard('highway'), makeCard('road')];
+  act(g, { type: 'pick', index: 1 });
+  assert.equal(g.inventory.highway, 1); assert.equal(g.inventory.road, 15);
+  g.offer = [makeCard('light'), makeCard('highway'), makeCard('road')];
+  act(g, { type: 'pick', index: 2 });
+  assert.equal(g.inventory.road, 55);
+  assert.equal(act(g, { type: 'pick', index: 0 }).ok, false); // nothing to pick any more
+  g.offer = [makeCard('light')];
+  assert.equal(canAct(g, { type: 'pick', index: 3 }).ok, false);
+});
+
+test('downside A: 60 road now, demand +15% for 7 days', () => {
+  const g = mkGame(null, 1, { startRoad: 4 });
+  line(g, [3, 2], [4, 2]);
+  const w = g.works[0];
+  const base = demandRate(g, w);
+  g.offer = [{ tool: 'road', road: 60, title: 'x', give: 'x', downside: 'd', kind: 'A' }];
+  const roadBefore = g.inventory.road;
+  act(g, { type: 'pick', index: 0 });
+  assert.equal(g.inventory.road, roadBefore + 60);
+  assert.ok(Math.abs(demandRate(g, w) / base - T.DOWNSIDE_A_DEMAND) < 1e-9);
+  g.time.day += 7; // the week is over
+  assert.ok(Math.abs(demandRate(g, w) / base - 1) < 0.2);
+  g.time.day = 1 + 6;
+  assert.ok(demandRate(g, w) > base);
+});
+
+test('downside B: two tools, and the next two buildings appear at once', () => {
+  const g = createGame(blankMap(30, 20), 1);
+  g.started = true;
+  const before = g.houses.length + g.works.length;
+  const card = makeCard('light');
+  g.offer = [{ tool: 'light', tools: ['light', 'highway'], road: 0, title: 'Double tools', give: 'x', downside: 'd', kind: 'B' }];
+  act(g, { type: 'pick', index: 0 });
+  assert.equal(g.inventory.light, 1);
+  assert.equal(g.inventory.highway, 1);
+  assert.equal(g.houses.length + g.works.length, before + 2);
+  assert.ok(card);
+  // and those days do not spawn again
+  const after = g.houses.length + g.works.length;
+  g.time.step = 1199;
+  step(g); // day 2
+  step(g);
+  assert.equal(g.houses.length + g.works.length, after);
+});
+
+test('a trigger forces its tool into the next offer', () => {
+  const g = loadFor('river');
+  g.forced = ['bridge'];
+  for (let i = 0; i < 100; i++) {
+    g.offer = null; g.rng.s = 99 + i; g.forced = ['bridge'];
+    openOffer(g);
+    assert.ok(g.offer.some((c) => c.tool === 'bridge' && !c.downside), 'bridge missing at ' + i);
+    assert.deepEqual(g.forced, []);
+  }
+});
+function loadFor(id) { return createGame(loadMap(id), 1, { noSpawn: true }); }
+
+test('the river and ridge maps and sprawl guarantee their tool when the next zone opens', () => {
+  for (const [id, zone, tool] of [['river', 'east', 'bridge'], ['ridge', 'east', 'tunnel'], ['sprawl', 'ne', 'highway']]) {
+    const m = loadMap(id);
+    const z = m.zones.find((q) => q.name === zone);
+    assert.ok(m.triggers.some((t) => t.when === 'zoneOpens' && t.zone === zone && t.give === tool), id);
+    const g = createGame(m, 1);
+    g.started = true;
+    assert.deepEqual(g.forced, []);
+    // jump to the day it opens
+    g.time.step = (z.open - 1) * T.STEPS_PER_DAY - 1;
+    g.time.day = z.open - 1;
+    step(g);
+    assert.equal(g.time.day, z.open);
+    assert.ok(g.forced.includes(tool), id + ' forced ' + g.forced);
+  }
+});
+
+test('first offer on the first trip, then one every Sunday; the clock waits while it is open', () => {
+  const g = createGame(blankMap(30, 20, { startRoad: 40 }), 4, { noSpawn: true, noOver: true });
+  line(g, [3, 2], [8, 2]);
+  const opened = [];
+  let guard = 0;
+  while (g.time.day < 22 && guard++ < 20 * 60 * 25) {
+    if (g.offer) {
+      opened.push({ day: g.time.day, weekday: g.time.weekday, trips: g.trips });
+      const stepAt = g.time.step;
+      step(g); step(g);
+      assert.equal(g.time.step, stepAt, 'no time passes while an offer is open');
+      act(g, { type: 'pick', index: 0 });
+    }
+    step(g);
+  }
+  assert.ok(opened.length >= 4, JSON.stringify(opened));
+  assert.equal(opened[0].trips, 1, 'first offer on the first trip');
+  assert.equal(opened[0].weekday < 6 || opened[0].day < 7, true);
+  const sundays = opened.slice(1);
+  for (const o of sundays) assert.equal(o.weekday, 6);
+  assert.deepEqual(sundays.map((o) => o.day), [7, 14, 21].slice(0, sundays.length));
+  assert.ok(drainEvents(g).filter((e) => e.type === 'offer').length >= 4);
+});

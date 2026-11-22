@@ -1,0 +1,100 @@
+// Every number of the simulation in one place. Starting values for the balance bot.
+
+// time
+export const STEP_MS = 50;
+export const DT = 0.05;                 // seconds per step
+export const DAY_S = 60;
+export const STEPS_PER_DAY = 1200;      // DAY_S / DT
+export const secs = (s) => Math.round(s / DT);
+
+// cars
+export const V_ROAD = 2.5;              // tiles/s
+export const V_HIGHWAY = 5;
+export const ACCEL = 2;
+export const BRAKE = 4;                 // max braking
+export const BRAKE_COMFORT = 3.5;       // used when planning stops
+export const MIN_GAP = 0.45;            // centre to centre, soft
+export const HARD_GAP = 0.32;           // never closer than this
+export const TURN_FACTOR = [1, 0.7, 0.4]; // straight, 45, 90 degrees
+export const TURN_FACTOR_WIDE = 0.25;   // anything sharper (ramps, emergency turns)
+export const ROUNDABOUT_FACTOR = 0.5;
+export const ROUNDABOUT_HOLD_S = 0.8;   // a ring slot stays taken this long
+export const ARRIVE_SPEED = 1.5;
+export const ZONE_R = 0.3;              // half length of a crossing zone along a lane
+export const LANE_OFFSET = 0.15;
+export const CAR_HALF = 0.12;            // half a car, so a stopped car keeps clear of the crossing
+export const STOP_D = ZONE_R + CAR_HALF; // stop line distance from a node centre
+export const TUNNEL_RAMP = 0.5;
+export const HIGHWAY_RAMP = 1.5;
+export const ROUTE_LOOKAHEAD = 6;       // tiles looked ahead for a car in front
+
+// demand
+export const DEMAND_EVERY_S = 8;
+export const DEMAND_EVERY_UPGRADED_S = 5;
+export const UPGRADE_TRIPS = 150;
+export const GRACE = 3;
+export const RING_FILL_PER_S = 0.006;   // per extra trip
+export const RING_DRAIN_PER_S = 0.02;
+export const STAY_S = 8;
+export const REST_S = 4;
+export const TRIP_CYCLE_S = 20;         // nominal time for one house to make one trip
+// A workplace asks for no more than its houses can serve: houses/workplaces of its
+// colour * load / TRIP_CYCLE_S, capped by the 8 s / 5 s rule. Load ramps with the days.
+export const DEMAND_LOAD_BASE = 0.5;
+export const DEMAND_LOAD_PER_DAY = 0.012;
+export const DEMAND_LOAD_MAX = 1.6;
+export const UPGRADED_BOOST = 1.6;
+export const NEW_WORK_DELAY_S = 30;      // a new workplace asks for nothing for its first seconds
+export const DISPATCH_EVERY = 10;       // a resting house looks for work every 0.5 s
+export const WARN1 = 0.75;
+export const WARN2 = 0.9;
+
+// route finding
+export const WAIT_SNAP_EVERY = 200;     // steps; route costs use a snapshot of lane waits
+export const LIGHT_COST_S = 2.0;
+export const ROUNDABOUT_COST_S = 1.0;
+export const CROSSING_COST_S = 0.3;
+export const REROUTE_S = 45;
+export const STRAND_S = 5;
+
+// lights
+export const LIGHT_MIN_GREEN_S = 4;
+export const LIGHT_MAX_GREEN_S = 12;
+export const LIGHT_GAP_S = 1.5;
+
+// gridlock
+export const GRIDLOCK_EVERY = 20;       // steps (1 s)
+export const GRIDLOCK_LOOP_S = 5;
+
+// roads and inventory
+export const START_ROAD = 30;
+export const CARD_ROAD = { light: 15, roundabout: 10, bridge: 15, tunnel: 10, highway: 0, road: 40 };
+export const BRIDGE_MAX_WATER = 4;
+export const TUNNEL_MAX = 6;
+export const HIGHWAY_MIN = 4;
+export const HIGHWAY_MAX = 40;
+
+// cards
+export const OFFER_SIZE = 3;
+export const DOWNSIDE_CHANCE = 0.2;
+export const MAIN_TOOL_WEIGHT = 2;
+export const DOWNSIDE_A_ROAD = 60;
+export const DOWNSIDE_A_DEMAND = 1.15;
+export const DOWNSIDE_A_DAYS = 7;
+export const DOWNSIDE_B_TOOLS = 2;
+export const DOWNSIDE_B_BUILDINGS = 2;
+
+// spawning
+export const COLOUR_DAYS = [7, 14, 21, 28];
+export const COLOURS = ['amber', 'cyan', 'pink', 'lime', 'violet'];
+export const WORK_EVERY_DAYS = 3;
+export const PER_DAY_AFTER_30 = 2;
+export const PER_DAY_AFTER_50 = 3;
+export const HOUSES_PER_WORK = 3;
+export const TRIGGER_ZONE_WORK_DELAY = 3; // days after a trigger zone opens before workplaces may appear there
+export const SPAWN_NEAR_HOUSE = 2.6;    // "next to" a same colour house
+export const SPAWN_NEAR_ANY = 7;
+
+// score
+export const IDEAL_SPEED = 2.5;
+export const COMMUTE_EMA = 20;

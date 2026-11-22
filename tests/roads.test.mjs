@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame, act, canAct } from '../src/sim/game.js';
+import { RT } from '../src/sim/world.js';
+import { moveFactor } from '../src/sim/roads.js';
+import * as T from '../src/tuning.js';
+import { blankMap, line, loadMap } from './_util.mjs';
+
+const mk = (over) => createGame(blankMap(30, 20, over), 1);
+
+test('a road link makes two lanes, one each way, and diagonals are 1.41 long', () => {
+  const g = mk();
+  assert.deepEqual(act(g, { type: 'road', from: [5, 5], to: [6, 5] }), { ok: true });
+  assert.deepEqual(act(g, { type: 'road', from: [6, 5], to: [7, 6] }), { ok: true });
+  const { edges } = RT(g).graph;
+  assert.ok(edges.has('5,5>6,5') && edges.has('6,5>5,5'));
+  assert.ok(edges.has('6,5>7,6') && edges.has('7,6>6,5'));
+  assert.ok(Math.abs(edges.get('6,5>7,6').len - Math.SQRT2) < 1e-9);
+  assert.equal(edges.get('5,5>6,5').len, 1);
+  assert.equal(g.started, true);
+});
+
+test('roads cost one per newly roaded tile and erasing refunds in full', () => {
+  const g = mk({ startRoad: 30 });
+  assert.equal(g.inventory.road, 30);
+  act(g, { type: 'road', from: [5, 5], to: [6, 5] });
+  assert.equal(g.inventory.road, 28);
+  act(g, { type: 'road', from: [6, 5], to: [7, 5] });
+  assert.equal(g.inventory.road, 27);
+  act(g, { type: 'road', from: [5, 5], to: [5, 6] });
+  assert.equal(g.inventory.road, 26);
+  act(g, { type: 'erase', tile: [6, 5] });
+  assert.equal(g.inventory.road, 28); // [6,5] and the now lonely [7,5] come back
+  assert.equal(g.links.length, 1);
+  act(g, { type: 'erase', tile: [5, 5] });
+  assert.equal(g.inventory.road, 30);
+  assert.equal(g.links.length, 0);
+});
+
+test('rejections have short reasons', () => {
+  const m = blankMap(30, 20);
+  m.terrain[8] = '..........~~~~~..^^^^'.padEnd(30, '.');
+  const g = createGame(m, 1);
+  assert.equal(canAct(g, { type: 'road', from: [9, 8], to: [10, 8] }).reason, "Can't build here");
+  assert.equal(canAct(g, { type: 'road', from: [17, 8], to: [18, 8] }).reason, "Can't build here");
+  assert.equal(canAct(g, { type: 'road', from: [2, 2], to: [3, 2] }).reason, 'Building in the way');
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [9, 5] }).ok, false);
+  g.inventory.road = 1;
+  assert.equal(canAct(g, { type: 'road', from: [5, 12], to: [6, 12] }).reason, 'No road left');
+  assert.equal(canAct(g, { type: 'light', tile: [5, 5] }).ok, false);
+  assert.equal(canAct(g, { type: 'bridge', path: [[1, 1], [2, 1], [3, 1]] }).ok, false);
+});
+
+test('no hairpins: a turn sharper than 90 degrees is refused at either end', () => {
+  const g = mk();
+  act(g, { type: 'road', from: [5, 5], to: [6, 5] }); // east
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 4] }).reason, 'Too sharp a turn');
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 6] }).reason, 'Too sharp a turn');
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [5, 6] }).ok, true); // 90 degrees is fine
+  assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [5, 4] }).ok, false); // other end
+  assert.equal(canAct(g, { type: 'road', from: [7, 5], to: [6, 5] }).ok, true);
+});
+
+test('a diagonal may not cut between two blocked tiles or cross another diagonal', () => {
+  const m = blankMap(30, 20);
+  m.terrain[10] = '.........~'.padEnd(30, '.');
+  m.terrain[11] = '..........~'.padEnd(30, '.');
+  const g = createGame(m, 1);
+  // diagonal (9,11) -> (10,10): corner tiles (10,11) water and (9,10) water
+  assert.equal(canAct(g, { type: 'road', from: [9, 11], to: [10, 10] }).ok, false);
+  act(g, { type: 'road', from: [5, 5], to: [6, 6] });
+  assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [5, 6] }).reason, 'Roads would cross');
+});
+
+test('turn speeds: straight 100%, 45 degrees 70%, 90 degrees 40%', () => {
+  const node = { round: false };
+  assert.equal(moveFactor(node, 2, 2), 1);
+  assert.equal(moveFactor(node, 2, 3), 0.7);
+  assert.equal(moveFactor(node, 2, 1), 0.7);
+  assert.equal(moveFactor(node, 2, 4), 0.4);
+  assert.deepEqual(T.TURN_FACTOR, [1, 0.7, 0.4]);
+  assert.equal(T.V_ROAD, 2.5);
+  assert.equal(T.V_HIGHWAY, 5);
+});
+
+test('lights and roundabouts need a crossing; the 3x3 of a roundabout must be free', () => {
+  const g = mk();
+  g.inventory.light = 1; g.inventory.roundabout = 1;
+  line(g, [10, 10], [14, 10]);
+  line(g, [12, 8], [12, 12]);
+  assert.equal(canAct(g, { type: 'light', tile: [11, 10] }).reason, 'Needs a crossing of 3 roads');
+  assert.deepEqual(act(g, { type: 'light', tile: [12, 10] }), { ok: true });
+  assert.equal(g.lights.length, 1);
+  assert.equal(g.inventory.light, 0);
+  assert.equal(canAct(g, { type: 'roundabout', tile: [12, 10] }).ok, false); // a light is there
+  act(g, { type: 'erase', tile: [12, 10] });
+  assert.equal(g.inventory.light, 1);
+  assert.equal(g.lights.length, 0);
+  assert.deepEqual(act(g, { type: 'roundabout', tile: [12, 10] }), { ok: false, reason: 'Needs a crossing of 3 roads' }); // erase took the crossing
+});
+
+test('bridge: needs water, uses a bridge not road, is one thing to erase', () => {
+  const m = blankMap(30, 20);
+  for (let y = 0; y < 20; y++) m.terrain[y] = '.............~~~'.padEnd(30, '.');
+  const g = createGame(m, 1);
+  g.inventory.bridge = 1;
+  const path = [[12, 10], [13, 10], [14, 10], [15, 10], [16, 10]];
+  assert.equal(canAct(g, { type: 'bridge', path: [[11, 10], [12, 10], [13, 10]] }).ok, false);
+  const roadBefore = g.inventory.road;
+  assert.deepEqual(act(g, { type: 'bridge', path }), { ok: true });
+  assert.equal(g.inventory.road, roadBefore);
+  assert.equal(g.inventory.bridge, 0);
+  assert.equal(g.links.filter((l) => l.kind === 'bridge').length, 4);
+  assert.equal(canAct(g, { type: 'bridge', path: path.map(([x, y]) => [x, y + 1]) }).reason, 'No bridge left');
+  act(g, { type: 'erase', tile: [14, 10] });
+  assert.equal(g.links.length, 0);
+  assert.equal(g.inventory.bridge, 1);
+  // 5 water tiles is too wide
+  const m2 = blankMap(30, 20);
+  for (let y = 0; y < 20; y++) m2.terrain[y] = '.............~~~~~'.padEnd(30, '.');
+  const g2 = createGame(m2, 1);
+  g2.inventory.bridge = 1;
+  assert.equal(canAct(g2, { type: 'bridge', path: [[12, 10], [13, 10], [14, 10], [15, 10], [16, 10], [17, 10], [18, 10]] }).ok, false);
+});
+
+test('tunnel and highway are separate layers that join the road only at their ends', () => {
+  const m = blankMap(30, 20);
+  for (let y = 0; y < 20; y++) m.terrain[y] = '..........^^^^^^'.padEnd(30, '.');
+  const g = createGame(m, 1);
+  g.inventory.tunnel = 1; g.inventory.highway = 1;
+  assert.equal(canAct(g, { type: 'tunnel', a: [9, 10], b: [18, 10] }).ok, false); // grass in the way
+  line(g, [6, 10], [9, 10]); line(g, [16, 10], [20, 10]);
+  assert.deepEqual(act(g, { type: 'tunnel', a: [9, 10], b: [16, 10] }), { ok: true });
+  const { edges, nodes } = RT(g).graph;
+  const tn = [...nodes.values()].filter((n) => n.layer === 'tunnel');
+  assert.equal(tn.length, 2);
+  const joins = [...edges.values()].filter((e) => e.kind === 'ramp');
+  assert.equal(joins.length, 4); // up and down at each mouth
+  for (const e of joins) assert.ok(['9,10', '16,10'].includes(e.from) || ['9,10', '16,10'].includes(e.to));
+  // the surface road between 9,10 and 17,10 does not exist, only the tunnel links them
+  assert.equal(g.links.some((l) => l.a[0] === 9 && l.b[0] === 10), false);
+  // highway
+  line(g, [3, 3], [3, 5]); line(g, [3, 3], [8, 3]);
+  assert.equal(canAct(g, { type: 'highway', a: [3, 3], b: [5, 3] }).reason, 'Highway too short');
+  assert.deepEqual(act(g, { type: 'highway', a: [8, 3], b: [8, 15] }), { ok: true });
+  const hw = [...RT(g).graph.edges.values()].filter((e) => e.kind === 'main' && e.layer === 'highway');
+  assert.equal(hw.length, 2);
+  assert.equal(hw[0].vmax, 5);
+  assert.equal(hw[0].lanes, 2);
+  act(g, { type: 'erase', tile: [8, 15] });
+  assert.equal(g.highways.length, 0);
+  assert.equal(g.inventory.highway, 1);
+});
+
+test('the five maps load, are valid and start buildings are 6 to 10 tiles apart', () => {
+  for (const id of ['plain', 'oldtown', 'river', 'ridge', 'sprawl']) {
+    const m = loadMap(id);
+    const g = createGame(m, 1);
+    assert.equal(g.map.terrain.length, m.size[1]);
+    const h = g.houses[0], w = g.works[0];
+    const d = Math.hypot(h.x + 0.5 - (w.x + 1), h.y + 0.5 - (w.y + 1));
+    assert.ok(d >= 6 && d <= 10, id + ' distance ' + d);
+    assert.equal(h.colour, 'amber');
+    assert.equal(g.inventory.road, m.startRoad);
+  }
+  assert.equal(loadMap('oldtown').startRoad, 26);
+  assert.equal(loadMap('sprawl').startRoad, 40);
+  assert.deepEqual(loadMap('plain').size, [40, 24]);
+  assert.deepEqual(loadMap('sprawl').size, [64, 36]);
+});
