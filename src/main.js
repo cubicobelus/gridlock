@@ -202,5 +202,10 @@ addEventListener('keyup', e => {
 onResize();
 try { maps = await loadMaps(); } catch (e) { fatal('The maps could not be loaded.'); throw e; }
 if (!maps.length) fatal('No maps found.');
-else { showMapSelect(); requestAnimationFrame(frame); }
+else {
+  // First time ever: drop straight into the first map with the tutorial hand,
+  // no map select. After that the game opens on map select.
+  if (!progress.tutorialDone) startMap(maps[0].id); else showMapSelect();
+  requestAnimationFrame(frame);
+}
 window.__commute = { get run() { return run; }, sim, cam, input, maps, progress, startMap, openPause };

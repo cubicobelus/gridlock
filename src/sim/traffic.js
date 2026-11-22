@@ -610,6 +610,11 @@ export function auditCars(game) {
     if (!e) continue;
     const [px, py] = lanePos(rt, c);
     let layer = e.layer;
+    // Two highways that cross are a flyover: each highway is its own level.
+    if (layer === 'highway' && e.kind === 'main') {
+      const m = /^H(\d+)/.exec(String(c.e));
+      if (m) layer = 'highway' + m[1];
+    }
     if (e.kind === 'ramp') {
       const surfaceEnd = g.nodes.get(e.from).layer === 'surface';
       const near = surfaceEnd ? c.s < 0.6 : e.len - c.s < 0.6;

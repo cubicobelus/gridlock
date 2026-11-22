@@ -25,7 +25,7 @@
   }
  },
  "mainTool": "highway",
- "startRoad": 40,
+ "startRoad": 60,
  "zones": [
   {
    "name": "nw",
@@ -131,6 +131,16 @@
    "when": "zoneOpens",
    "zone": "sw",
    "give": "highway"
+  },
+  {
+   "when": "zoneOpens",
+   "zone": "se",
+   "give": "bridge"
+  },
+  {
+   "when": "zoneOpens",
+   "zone": "sw",
+   "give": "bridge"
   }
  ],
  "terrain": [

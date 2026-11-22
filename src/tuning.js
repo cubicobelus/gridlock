@@ -8,8 +8,8 @@ export const STEPS_PER_DAY = 1200;      // DAY_S / DT
 export const secs = (s) => Math.round(s / DT);
 
 // cars
-export const V_ROAD = 2.5;              // tiles/s
-export const V_HIGHWAY = 5;
+export const V_ROAD = 1.8;              // tiles/s (slower reads better and keeps more cars on screen)
+export const V_HIGHWAY = 3.6;
 export const ACCEL = 2;
 export const BRAKE = 4;                 // max braking
 export const BRAKE_COMFORT = 3.5;       // used when planning stops
@@ -35,15 +35,16 @@ export const UPGRADE_TRIPS = 150;
 export const GRACE = 3;
 export const RING_FILL_PER_S = 0.006;   // per extra trip
 export const RING_DRAIN_PER_S = 0.02;
-export const STAY_S = 8;
-export const REST_S = 4;
-export const TRIP_CYCLE_S = 20;         // nominal time for one house to make one trip
+export const STAY_S = 6;
+export const REST_S = 3;
 // A workplace asks for no more than its houses can serve: houses/workplaces of its
 // colour * load / TRIP_CYCLE_S, capped by the 8 s / 5 s rule. Load ramps with the days.
-export const DEMAND_LOAD_BASE = 0.5;
-export const DEMAND_LOAD_PER_DAY = 0.012;
-export const DEMAND_LOAD_MAX = 1.6;
-export const UPGRADED_BOOST = 1.6;
+export const DEMAND_LOAD_BASE = 0.4;   // share of what a very good network could carry
+export const DEMAND_LOAD_PER_DAY = 0.01;
+export const IDEAL_DETOUR = 1.3;        // a very good road is this much longer than the straight line
+export const IDEAL_OVERHEAD_S = 1.5;    // starting, turning and crossings on a very good trip
+export const DEMAND_LOAD_MAX = 1.3;
+export const UPGRADED_BOOST = 1.25;
 export const NEW_WORK_DELAY_S = 30;      // a new workplace asks for nothing for its first seconds
 export const DISPATCH_EVERY = 10;       // a resting house looks for work every 0.5 s
 export const WARN1 = 0.75;
@@ -88,6 +89,7 @@ export const DOWNSIDE_B_BUILDINGS = 2;
 export const COLOUR_DAYS = [7, 14, 21, 28];
 export const COLOURS = ['amber', 'cyan', 'pink', 'lime', 'violet'];
 export const WORK_EVERY_DAYS = 3;
+export const HOUSES_PER_SLOT = 2;       // a house day brings this many houses (denser towns, busier roads)
 export const PER_DAY_AFTER_30 = 2;
 export const PER_DAY_AFTER_50 = 3;
 export const HOUSES_PER_WORK = 3;
@@ -96,5 +98,4 @@ export const SPAWN_NEAR_HOUSE = 2.6;    // "next to" a same colour house
 export const SPAWN_NEAR_ANY = 7;
 
 // score
-export const IDEAL_SPEED = 2.5;
 export const COMMUTE_EMA = 20;

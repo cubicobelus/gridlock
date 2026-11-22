@@ -19,6 +19,28 @@ export function demandLoad(game) {
   return Math.min(T.DEMAND_LOAD_MAX, T.DEMAND_LOAD_BASE + T.DEMAND_LOAD_PER_DAY * (day - 1));
 }
 
+// Ideal round trip for one house serving this workplace: stay + rest + there
+// and back along a straight line at full road speed, averaged over the
+// houses of its colour. Demand is set against this, so a load of 1 is exactly
+// what a perfect network could carry; a slower network falls behind sooner.
+// Derived from buildings only (cached in runtime data, never saved).
+export function idealCycle(game, w) {
+  const rt = RT(game);
+  const ver = game.houses.length * 1000 + game.works.length;
+  if (rt.icVer !== ver) { rt.ic = new Map(); rt.icVer = ver; }
+  let v = rt.ic.get(w.id);
+  if (v === undefined) {
+    const hs = rt.housesByColour.get(w.colour) || [];
+    const [wx, wy] = doorTile(w);
+    let sum = 0;
+    for (const h of hs) { const [hx, hy] = doorTile(h); sum += Math.hypot(hx - wx, hy - wy); }
+    const trip = hs.length ? (sum / hs.length) * T.IDEAL_DETOUR / T.V_ROAD + T.IDEAL_OVERHEAD_S : 0;
+    v = T.STAY_S + T.REST_S + 2 * trip;
+    rt.ic.set(w.id, v);
+  }
+  return v;
+}
+
 // demand rate of one workplace in trips per second
 export function demandRate(game, w) {
   const rt = RT(game);
@@ -26,7 +48,7 @@ export function demandRate(game, w) {
   const W = (rt.worksByColour.get(w.colour) || []).length || 1;
   const up = w.tier === 2;
   const cap = 1 / (up ? T.DEMAND_EVERY_UPGRADED_S : T.DEMAND_EVERY_S);
-  const sup = demandLoad(game) * (H / W) / T.TRIP_CYCLE_S * (up ? T.UPGRADED_BOOST : 1);
+  const sup = demandLoad(game) * (H / W) / idealCycle(game, w) * (up ? T.UPGRADED_BOOST : 1);
   if (game.opts.flood) return 0.5;
   const mult = game.time.day <= game.boostUntil ? T.DOWNSIDE_A_DEMAND : 1;
   return Math.min(cap, sup) * mult;
@@ -85,7 +107,7 @@ function tryDispatch(game, rt, g, h) {
     if (!g.nodes.has(wk) || g.comp.get(wk) !== hc || wk === hk) continue;
     const [wx, wy] = doorTile(w);
     const dist = Math.hypot(wx - hx, wy - hy);
-    const v = w.demand / (1 + dist / T.IDEAL_SPEED / 10);
+    const v = w.demand / (1 + dist / T.V_ROAD / 10);
     if (v > bestV + 1e-9) { bestV = v; best = w; }
   }
   if (!best) return;
@@ -93,7 +115,8 @@ function tryDispatch(game, rt, g, h) {
   const route = findRoute(game, hk, null, wk);
   if (!route || !route.length) { h.car.t = step + 40; return; }
   const [wx, wy] = doorTile(best);
-  const ideal = Math.max(1, Math.hypot(wx - hx, wy - hy)) / T.IDEAL_SPEED;
+  // same "very good trip" as idealCycle: a trip this fast scores 1
+  const ideal = Math.max(1, Math.hypot(wx - hx, wy - hy)) * T.IDEAL_DETOUR / T.V_ROAD + T.IDEAL_OVERHEAD_S;
   best.demand -= 1;
   h.car.st = 'launch'; h.car.w = best.id;
   game.launch.push({ id: h.id, colour: h.colour, hid: h.id, wid: best.id, phase: 'out', node: hk, rt: route, t0: step, ideal, ws: null });

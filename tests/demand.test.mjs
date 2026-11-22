@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, step, act, drainEvents } from '../src/sim/game.js';
 import { RT, addBuilding } from '../src/sim/world.js';
-import { ringStep, demandRate, onArrive, demandStep } from '../src/sim/demand.js';
+import { ringStep, demandRate, onArrive, demandStep, idealCycle } from '../src/sim/demand.js';
 import * as T from '../src/tuning.js';
 import { blankMap, line, run } from './_util.mjs';
 
@@ -60,7 +60,7 @@ test('demand: a trip every 8 s, every 5 s after the upgrade (when houses can kee
   const g2 = mk();
   const rate = demandRate(g2, g2.works[0]);
   assert.ok(rate < 1 / 8 && rate > 0);
-  assert.ok(Math.abs(rate - 0.5 / T.TRIP_CYCLE_S) < 1e-9);
+  assert.ok(Math.abs(rate - T.DEMAND_LOAD_BASE / idealCycle(g2, g2.works[0])) < 1e-9);
 });
 
 test('a workplace upgrades after 150 trips', () => {

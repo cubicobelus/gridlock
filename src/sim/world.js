@@ -369,7 +369,10 @@ export function kindsForDay(day) {
   if (ci >= 0) return [{ kind: 'pair', colour: T.COLOURS[ci + 1] }];
   const n = day <= 30 ? 1 : day <= 50 ? T.PER_DAY_AFTER_30 : T.PER_DAY_AFTER_50;
   const out = [];
-  for (let i = 0; i < n; i++) out.push({ kind: i === 0 && day % T.WORK_EVERY_DAYS === 0 ? 'work' : 'house' });
+  for (let i = 0; i < n; i++) {
+    if (i === 0 && day % T.WORK_EVERY_DAYS === 0) out.push({ kind: 'work' });
+    else for (let j = 0; j < T.HOUSES_PER_SLOT; j++) out.push({ kind: 'house' });
+  }
   return out;
 }
 

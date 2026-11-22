@@ -79,8 +79,8 @@ test('turn speeds: straight 100%, 45 degrees 70%, 90 degrees 40%', () => {
   assert.equal(moveFactor(node, 2, 1), 0.7);
   assert.equal(moveFactor(node, 2, 4), 0.4);
   assert.deepEqual(T.TURN_FACTOR, [1, 0.7, 0.4]);
-  assert.equal(T.V_ROAD, 2.5);
-  assert.equal(T.V_HIGHWAY, 5);
+  assert.equal(T.V_ROAD, 1.8);
+  assert.equal(T.V_HIGHWAY, 2 * T.V_ROAD);
 });
 
 test('lights and roundabouts need a crossing; the 3x3 of a roundabout must be free', () => {
@@ -145,7 +145,7 @@ test('tunnel and highway are separate layers that join the road only at their en
   assert.deepEqual(act(g, { type: 'highway', a: [8, 3], b: [8, 15] }), { ok: true });
   const hw = [...RT(g).graph.edges.values()].filter((e) => e.kind === 'main' && e.layer === 'highway');
   assert.equal(hw.length, 2);
-  assert.equal(hw[0].vmax, 5);
+  assert.equal(hw[0].vmax, T.V_HIGHWAY);
   assert.equal(hw[0].lanes, 2);
   act(g, { type: 'erase', tile: [8, 15] });
   assert.equal(g.highways.length, 0);
@@ -164,7 +164,7 @@ test('the five maps load, are valid and start buildings are 6 to 10 tiles apart'
     assert.equal(g.inventory.road, m.startRoad);
   }
   assert.equal(loadMap('oldtown').startRoad, 26);
-  assert.equal(loadMap('sprawl').startRoad, 40);
+  assert.equal(loadMap('sprawl').startRoad, 60);
   assert.deepEqual(loadMap('plain').size, [40, 24]);
   assert.deepEqual(loadMap('sprawl').size, [64, 36]);
 });
