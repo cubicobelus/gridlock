@@ -53,7 +53,7 @@
   }
  },
  "mainTool": "bridge",
- "startRoad": 30,
+ "startRoad": 50,
  "zones": [
   {
    "name": "west",

@@ -2,7 +2,8 @@
 export const T = 32;
 export const RW = T * 0.62;      // road width
 export const LANE = 5.2;         // lane offset to the right of heading
-export const HLANE = 7.5;        // highway lane offset
+export const HLANE = 4.5;        // highway inner lane offset (px)
+export const HLANE2 = 11.5;      // highway outer lane offset (px); the highway is one tile wide
 export const C = {
   bg: '#0c1020', edgeTile: '#080b16', park: '#0e211e', tree: '#163a31',
   water: '#0a1a35', waterEdge: '#173563', hill: '#141a2c',

@@ -593,7 +593,9 @@ function lanePos(rt, c) {
       if (n) { const p = movePoint(r.m, -(e.len - c.s)); return [n.x + 0.5 + p[0], n.y + 0.5 + p[1]]; }
     }
   }
-  return [e.fx + 0.5 + e.dx * c.s - e.dy * T.LANE_OFFSET, e.fy + 0.5 + e.dy * c.s + e.dx * T.LANE_OFFSET];
+  // highways have two lanes each way: the outer lane sits further from the centre
+  const off = e.layer === 'highway' && c.ln ? T.LANE_OFFSET + 0.22 : T.LANE_OFFSET;
+  return [e.fx + 0.5 + e.dx * c.s - e.dy * off, e.fy + 0.5 + e.dy * c.s + e.dx * off];
 }
 
 export function auditCars(game) {

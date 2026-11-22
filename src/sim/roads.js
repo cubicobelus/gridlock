@@ -46,6 +46,14 @@ function rampClash(game, x, y, i) {
   return false;
 }
 
+// a diagonal road cutting past this tile's corner (B-2: no ramp may go here)
+function diagonalPastCorner(game, x, y) {
+  for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    if (hasLink(game, x + dx, y, x, y + dy)) return true;
+  }
+  return false;
+}
+
 const blockedTile = (game, x, y) => !isLand(terr(game, x, y)) || !!buildingAt(game, x, y);
 
 // ---------- validation of one road link ----------
@@ -61,8 +69,14 @@ export function validateLink(game, ax, ay, bx, by, extraMaskA = 0, extraMaskB = 
     if (blockedTile(game, ax + dx, ay) && blockedTile(game, ax, ay + dy)) return fail("Can't squeeze through");
     // the opposite diagonal would cross it
     if (hasLink(game, ax + dx, ay, ax, ay + dy)) return fail('Roads would cross');
+    // a diagonal cuts past the corners of the two tiles beside it; a ramp on
+    // either of them comes within a car width of it (B-2)
+    if (rampBits(game, ax + dx, ay) || rampBits(game, ax, ay + dy)) return fail('Too close to a ramp');
   }
   const ma = maskAt(game, ax, ay) | extraMaskA, mb = maskAt(game, bx, by) | extraMaskB;
+  // Hairpins (two roads leaving one tile 45 degrees apart) are refused: their
+  // lanes pass within a car width just outside the crossing zone. The drawing
+  // input steps around them, so strokes stay smooth (Ethan, 2026-11-22).
   for (let j = 0; j < 8; j++) {
     if ((ma & (1 << j)) && angleDiff(i, j) === 1) return fail('Too sharp a turn');
     if ((mb & (1 << j)) && angleDiff((i + 4) % 8, j) === 1) return fail('Too sharp a turn');
@@ -193,6 +207,7 @@ function actTunnel(game, a, commit) {
   }
   if (rampClash(game, A[0], A[1], dirIdx(ln.sx, ln.sy)) || rampClash(game, B[0], B[1], dirIdx(-ln.sx, -ln.sy))) return fail('Too sharp a turn');
   if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
+  if (diagonalPastCorner(game, A[0], A[1]) || diagonalPastCorner(game, B[0], B[1])) return fail('Too close to a diagonal road');
   const n = needItem(game, 'tunnel', 'tunnel');
   if (!n.ok) return n;
   if (commit) {
@@ -214,6 +229,7 @@ function actHighway(game, a, commit) {
   if (buildingAt(game, A[0], A[1]) || buildingAt(game, B[0], B[1])) return fail('Building in the way');
   if (rampClash(game, A[0], A[1], dirIdx(ln.sx, ln.sy)) || rampClash(game, B[0], B[1], dirIdx(-ln.sx, -ln.sy))) return fail('Too sharp a turn');
   if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
+  if (diagonalPastCorner(game, A[0], A[1]) || diagonalPastCorner(game, B[0], B[1])) return fail('Too close to a diagonal road');
   const n = needItem(game, 'highway', 'highway');
   if (!n.ok) return n;
   if (commit) {

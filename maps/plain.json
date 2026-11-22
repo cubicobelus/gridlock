@@ -51,7 +51,7 @@
   }
  },
  "mainTool": "light",
- "startRoad": 30,
+ "startRoad": 50,
  "pool": [
   "light",
   "roundabout",

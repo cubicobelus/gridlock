@@ -88,39 +88,47 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
   }
 
   // ----- road stroke -----
-  const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  // The road follows the cursor tile by tile: whenever the cursor is a quarter
+  // tile into a neighbour, step there (straight when one axis clearly leads,
+  // else diagonal). No direction locking, so curves and corners draw freely.
+  function tryLink(g, st, next, sx, sy) {
+    const fk = key(st.last) + '>' + key(next);
+    if (st.failKey === fk) return false;
+    const newA = !hasRoad(g, st.last), newB = !hasRoad(g, next);
+    const res = sim.act(g, { type: 'road', from: st.last, to: next });
+    if (!res.ok && res.reason !== 'Already a road') { st.failKey = fk; st.failReason = res.reason; return false; }
+    st.failKey = null;
+    if (newA && !st.tiles.some(q => key(q) === key(st.last))) st.tiles.push(st.last);
+    if (newB && !st.tiles.some(q => key(q) === key(next))) st.tiles.push(next);
+    st.last = next; st.did = true;
+    if (res.ok) { hooks.build('tick'); hooks.changed(); }
+    return true;
+  }
+  const RING = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   function roadAdvance(g, t, sx, sy) {
     const st = S.stroke, [wx, wy] = cam.toWorld(sx, sy);
     const cx = wx / 32, cy = wy / 32;                       // cursor in tile units
-    for (let pass = 0; pass < 2; pass++) {
-      const vx = cx - (st.anchor[0] + .5), vy = cy - (st.anchor[1] + .5);
-      if (Math.hypot(vx, vy) < 0.75) return;
-      const ang = Math.atan2(vy, vx), sector = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
-      if (st.dirIdx == null) st.dirIdx = sector;
-      else if (st.dirIdx !== sector) {
-        let diff = Math.abs(ang - st.dirIdx * Math.PI / 4) % (2 * Math.PI); if (diff > Math.PI) diff = 2 * Math.PI - diff;
-        if (diff > 0.56) { st.dirIdx = sector; st.anchor = st.last; if (pass === 0) continue; }
-      }
-      break;
-    }
-    const d = DIRS[st.dirIdx], dd = d[0] * d[0] + d[1] * d[1];
-    const vx = cx - (st.anchor[0] + .5), vy = cy - (st.anchor[1] + .5);
-    const want = Math.round((vx * d[0] + vy * d[1]) / dd);
     let guard = 0;
     while (guard++ < 80) {
-      const taken = ((st.last[0] - st.anchor[0]) * d[0] + (st.last[1] - st.anchor[1]) * d[1]) / dd;
-      if (taken >= want) break;
-      const next = [st.last[0] + d[0], st.last[1] + d[1]];
-      const fk = key(st.last) + '>' + key(next);
-      if (st.failKey === fk) break;
-      const newA = !hasRoad(g, st.last), newB = !hasRoad(g, next);
-      const res = sim.act(g, { type: 'road', from: st.last, to: next });
-      if (!res.ok) { st.failKey = fk; showTip(res.reason, sx, sy); break; }
-      st.failKey = null;
-      if (newA && !st.tiles.some(q => key(q) === key(st.last))) st.tiles.push(st.last);
-      if (newB && !st.tiles.some(q => key(q) === key(next))) st.tiles.push(next);
-      st.last = next; st.did = true; hooks.build('tick'); hooks.changed();
-      showTip(null);
+      const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
+      if (Math.max(Math.abs(vx), Math.abs(vy)) < 0.75) break;
+      // Try the step toward the cursor, then the two neighbouring directions
+      // (closest to the cursor first). This steps around hairpins and tight
+      // gaps instead of stopping the stroke.
+      const [dx, dy] = snapStep(vx, vy);
+      const i0 = RING.findIndex(d => d[0] === dx && d[1] === dy);
+      const cands = [RING[i0], RING[(i0 + 1) % 8], RING[(i0 + 7) % 8]]
+        .map(d => ({ d, score: (d[0] * vx + d[1] * vy) / Math.hypot(d[0], d[1]) }))
+        .sort((a, b) => b.score - a.score);
+      cands.unshift(cands.splice(cands.findIndex(c => c.d === RING[i0]), 1)[0]);
+      let moved = false;
+      for (const { d, score } of cands) {
+        if (score <= 0) continue;
+        if (tryLink(g, st, [st.last[0] + d[0], st.last[1] + d[1]], sx, sy)) { moved = true; break; }
+      }
+      if (moved) { showTip(null); continue; }
+      showTip(st.failReason, sx, sy);
+      break;
     }
   }
   function eraseAlong(g, t) {
@@ -150,7 +158,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
     if (e.button !== 0 && e.pointerType !== 'touch') return;
     const tool = S.tool;
-    if (tool === 'road') S.stroke = { kind: 'road', last: t, anchor: t, dirIdx: null, tiles: [], did: false, id: e.pointerId };
+    if (tool === 'road') S.stroke = { kind: 'road', last: t, tiles: [], did: false, id: e.pointerId };
     else if (tool === 'erase') { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); }
     else if (tool === 'light' || tool === 'roundabout') S.stroke = { kind: 'click', t, id: e.pointerId };
     else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };

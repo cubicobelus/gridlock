@@ -8,20 +8,20 @@ import { blankMap, line, run } from './_util.mjs';
 
 const mk = (opts = {}, over = {}) => createGame(blankMap(30, 20, over), 1, { noSpawn: true, ...opts });
 
-test('ring: waiting demand beyond the grace of 3 fills 0.6% per second per extra trip', () => {
+test('ring: waiting demand beyond the grace (9 dots) fills per second per extra trip', () => {
   const g = mk();
   const w = g.works[0];
-  w.demand = 5; // two over the grace
+  w.demand = T.GRACE + 2; // two over the grace
   for (let i = 0; i < 20 * 10; i++) ringStep(g, w, T.DT);
-  assert.ok(Math.abs(w.ring - 0.006 * 2 * 10) < 1e-9, 'ring ' + w.ring);
-  w.demand = 3; // at the grace it drains
+  assert.ok(Math.abs(w.ring - T.RING_FILL_PER_S * 2 * 10) < 1e-9, 'ring ' + w.ring);
+  w.demand = T.GRACE; // at the grace it drains
   w.ring = 0.5;
   for (let i = 0; i < 20 * 10; i++) ringStep(g, w, T.DT);
   assert.ok(Math.abs(w.ring - (0.5 - 0.02 * 10)) < 1e-9, 'ring ' + w.ring);
   w.demand = 0; w.ring = 0.01;
   ringStep(g, w, T.DT);
   assert.equal(w.ring, 0.01 - 0.02 * T.DT < 0 ? 0 : 0.01 - 0.02 * T.DT);
-  assert.equal(T.GRACE, 3);
+  assert.equal(T.GRACE, 9);
 });
 
 test('a full ring ends the run, and the warnings fire once going up', () => {

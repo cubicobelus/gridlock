@@ -25,7 +25,7 @@
   }
  },
  "mainTool": "highway",
- "startRoad": 60,
+ "startRoad": 90,
  "zones": [
   {
    "name": "nw",

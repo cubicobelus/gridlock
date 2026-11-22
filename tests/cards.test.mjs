@@ -59,23 +59,23 @@ test('the main tool shows up twice as often, downsides about one offer in five',
   assert.ok(down / n > 0.15 && down / n < 0.25, 'downside rate ' + down / n);
 });
 
-test('card amounts: light +15, roundabout +10, bridge +15, tunnel +10, highway +0, road pack 40', () => {
-  assert.equal(makeCard('light').road, 15);
-  assert.equal(makeCard('roundabout').road, 10);
-  assert.equal(makeCard('bridge').road, 15);
-  assert.equal(makeCard('tunnel').road, 10);
-  assert.equal(makeCard('highway').road, 0);
-  assert.equal(makeCard('road').road, 40);
+test('card amounts come from tuning and are added on pick', () => {
+  assert.equal(makeCard('light').road, T.CARD_ROAD.light);
+  assert.equal(makeCard('roundabout').road, T.CARD_ROAD.roundabout);
+  assert.equal(makeCard('bridge').road, T.CARD_ROAD.bridge);
+  assert.equal(makeCard('tunnel').road, T.CARD_ROAD.tunnel);
+  assert.equal(makeCard('highway').road, T.CARD_ROAD.highway);
+  assert.equal(makeCard('road').road, T.CARD_ROAD.road);
   const g = mkGame(null, 1, { startRoad: 0 });
   g.offer = [makeCard('light'), makeCard('highway'), makeCard('road')];
   assert.deepEqual(act(g, { type: 'pick', index: 0 }), { ok: true });
-  assert.equal(g.inventory.light, 1); assert.equal(g.inventory.road, 15); assert.equal(g.offer, null);
+  assert.equal(g.inventory.light, 1); assert.equal(g.inventory.road, T.CARD_ROAD.light); assert.equal(g.offer, null);
   g.offer = [makeCard('light'), makeCard('highway'), makeCard('road')];
   act(g, { type: 'pick', index: 1 });
-  assert.equal(g.inventory.highway, 1); assert.equal(g.inventory.road, 15);
+  assert.equal(g.inventory.highway, 1); assert.equal(g.inventory.road, T.CARD_ROAD.light + T.CARD_ROAD.highway);
   g.offer = [makeCard('light'), makeCard('highway'), makeCard('road')];
   act(g, { type: 'pick', index: 2 });
-  assert.equal(g.inventory.road, 55);
+  assert.equal(g.inventory.road, T.CARD_ROAD.light + T.CARD_ROAD.highway + T.CARD_ROAD.road);
   assert.equal(act(g, { type: 'pick', index: 0 }).ok, false); // nothing to pick any more
   g.offer = [makeCard('light')];
   assert.equal(canAct(g, { type: 'pick', index: 3 }).ok, false);

@@ -1,6 +1,8 @@
-import { T, RW, LANE, HLANE, C, COL, MARK, glyph, doorTile } from './palette.js';
+import { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } from './palette.js';
+import { GRACE } from '../tuning.js';
 
 const TAU = Math.PI * 2;
+const DOTS = GRACE;           // waiting-trip dots before the ring starts
 const P = (x, y) => [(x + .5) * T, (y + .5) * T];
 
 function glowSprite(color, r) {
@@ -250,7 +252,7 @@ export function createRenderer(canvas) {
   function drawCars(game, layerSet, alpha, now) {
     for (const c of game.cars) {
       if (!layerSet.includes(c.layer)) continue;
-      const s = carState(c, alpha), off = c.layer === 'highway' ? HLANE : LANE;
+      const s = carState(c, alpha), off = c.layer === 'highway' ? (c.ln ? HLANE2 : HLANE) : LANE;
       const px = s.x * T - s.dy * off, py = s.y * T + s.dx * off;
       if (c.layer === 'tunnel') { ctx.globalAlpha = .12; ctx.drawImage(sprites.ghost, px - 9, py - 9, 18, 18); ctx.globalAlpha = 1; continue; }
       const born = st.seen.get('c' + c.id), age = born == null ? 1e9 : now - born;
@@ -264,14 +266,14 @@ export function createRenderer(canvas) {
       if (!st.seen.has('c' + c.id)) st.seen.set('c' + c.id, st.ghostInit ? now : -1e9);
     }
     for (const [id, c] of st.last) if (!cur.has(id)) { st.seen.delete('c' + id); if (c.layer !== 'tunnel') st.ghosts.push({ ...c, t0: now }); }
-    st.last.clear(); for (const [id, c] of cur) st.last.set(id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy, colour: c.colour, layer: c.layer, braking: false });
+    st.last.clear(); for (const [id, c] of cur) st.last.set(id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy, colour: c.colour, layer: c.layer, ln: c.ln, braking: false });
     st.ghostInit = true;
     if (st.ghosts.length > 80) st.ghosts.splice(0, st.ghosts.length - 80);
   }
   function drawGhosts(now) {
     st.ghosts = st.ghosts.filter(g => now - g.t0 < 320);
     for (const g of st.ghosts) {
-      const off = g.layer === 'highway' ? HLANE : LANE;
+      const off = g.layer === 'highway' ? (g.ln ? HLANE2 : HLANE) : LANE;
       drawCar(g.x * T - g.dy * off, g.y * T + g.dx * off, g.dx, g.dy, false, COL[g.colour] || '#aaa', 1 - (now - g.t0) / 320);
     }
   }
@@ -322,6 +324,17 @@ export function createRenderer(canvas) {
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 3;
       const isNew = st.newWorks.has(w.id) && !(w.trips > 0);
       if (isNew) ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
+      // Waiting trips: one dot per trip on the ring track, clockwise from the
+      // top, up to 9 (the grace). Only when all 9 are lit does the ring fill.
+      const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
+      if (dots) {
+        ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+        for (let i = 0; i < dots; i++) {
+          const a = -Math.PI / 2 + (i + .5) * TAU / DOTS;
+          ctx.beginPath(); ctx.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 3, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      }
       if (w.ring > 0) {
         const bad = w.ring > .75; ctx.save(); if (bad) ctx.globalAlpha = e * pulse;
         ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
