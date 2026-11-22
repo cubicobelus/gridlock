@@ -74,13 +74,8 @@ export function validateLink(game, ax, ay, bx, by, extraMaskA = 0, extraMaskB = 
     if (rampBits(game, ax + dx, ay) || rampBits(game, ax, ay + dy)) return fail('Too close to a ramp');
   }
   const ma = maskAt(game, ax, ay) | extraMaskA, mb = maskAt(game, bx, by) | extraMaskB;
-  // Hairpins (two roads leaving one tile 45 degrees apart) are refused: their
-  // lanes pass within a car width just outside the crossing zone. The drawing
-  // input steps around them, so strokes stay smooth (Ethan, 2026-11-22).
-  for (let j = 0; j < 8; j++) {
-    if ((ma & (1 << j)) && angleDiff(i, j) === 1) return fail('Too sharp a turn');
-    if ((mb & (1 << j)) && angleDiff((i + 4) % 8, j) === 1) return fail('Too sharp a turn');
-  }
+  // Two roads may leave a tile 45 degrees apart: a slanted road joining a
+  // straight one is a merge (see markMerges). Ethan, 2026-11-22.
   const ra = rampBits(game, ax, ay), rb = rampBits(game, bx, by);
   for (let j = 0; j < 8; j++) {
     if ((ra & (1 << j)) && angleDiff(i, j) <= 1) return fail('Too close to a ramp');
@@ -363,6 +358,7 @@ export function buildGraph(game) {
   };
   layer(game.tunnels, 'T', 'tunnel', T.TUNNEL_RAMP, T.V_ROAD, 1);
   layer(game.highways, 'H', 'highway', T.HIGHWAY_RAMP, T.V_HIGHWAY, 2);
+  markMerges(nodes, edges);
   // connected components (undirected)
   const comp = new Map();
   let cid = 0;
@@ -379,6 +375,40 @@ export function buildGraph(game) {
   }
   let hasHighway = game.highways.length > 0;
   return { nodes, edges, comp, hasHighway };
+}
+
+// ---------- merges (two roads leaving one tile 45 degrees apart) ----------
+// Where two roads leave a tile 45 degrees apart, the inner lanes of the pair
+// (one coming in, one going out) cross a little outside the crossing zone.
+// That crossing becomes part of the node: the incoming lane stops further back
+// (e.stopTo) and a car leaving on the other lane keeps its reservation until it
+// is past the crossing (e.clearFrom). node.mp lists the movement pairs that
+// meet there: [din of the incoming lane, dout of the outgoing lane].
+// The two lanes meet at a shallow 45 degrees, so two cars this far either side
+// of the crossing are still 0.32 * 0.77 = 0.25 apart.
+const MERGE_CLEAR = 0.32;
+function markMerges(nodes, edges) {
+  const o = T.LANE_OFFSET;
+  for (const n of nodes.values()) {
+    if (n.layer !== 'surface') continue;
+    const outs = n.out.filter((e) => e.kind === 'link');
+    for (const eu of outs) for (const ew of outs) {
+      if (eu === ew || angleDiff(eu.di, ew.di) !== 1) continue;
+      // incoming lane of eu (car heading toward n), outgoing lane of ew
+      const u = [eu.dx, eu.dy], w = [ew.dx, ew.dy], ru = right(u), rw = right(w);
+      // s1*u - o*ru = s2*w + o*rw
+      const bx = o * (ru[0] + rw[0]), by = o * (ru[1] + rw[1]);
+      const det = u[0] * -w[1] - u[1] * -w[0];
+      if (Math.abs(det) < 1e-9) continue;
+      const s1 = (bx * -w[1] - by * -w[0]) / det, s2 = (u[0] * by - u[1] * bx) / det;
+      if (!(s1 > 0 && s2 > 0 && s1 < 1 && s2 < 1)) continue;
+      const ein = edges.get(eu.to + '>' + eu.from), eout = ew;
+      if (!ein) continue;
+      ein.stopTo = Math.max(ein.stopTo || T.STOP_D, s1 + MERGE_CLEAR);
+      eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, s2 + MERGE_CLEAR);
+      (n.mp || (n.mp = [])).push([ein.di, eout.di]);
+    }
+  }
 }
 
 // ---------- movements (the path a car sweeps through a crossing) ----------
@@ -478,7 +508,12 @@ const TABLES = { plain: new Uint8Array(81 * 81), plainFull: new Uint8Array(81 * 
 // sameEdge: both cars come in on the same lane, so they simply follow each other
 export function conflicts(node, m1, m2, sameEdge) {
   const t = node.round ? (sameEdge ? TABLES.round : TABLES.roundFull) : (sameEdge ? TABLES.plain : TABLES.plainFull);
-  return t[m1 * 81 + m2] === 1;
+  if (t[m1 * 81 + m2] === 1) return true;
+  if (node.mp) {
+    const i1 = (m1 / 9) | 0, o1 = m1 % 9, i2 = (m2 / 9) | 0, o2 = m2 % 9;
+    for (const [a, b] of node.mp) if ((i1 === a && o2 === b) || (i2 === a && o1 === b)) return true;
+  }
+  return false;
 }
 
 // speed factor of a movement through a node

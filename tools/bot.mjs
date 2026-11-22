@@ -33,7 +33,10 @@ for (const id of maps) {
     const d = [], sc = [];
     for (let seed = 1; seed <= seeds; seed++) {
       const r = runGame({ map, seed, days, strategy: s });
-      if (r.overlaps || r.nan || r.maxIdle > 120) failedChecks++;
+      if (r.overlaps || r.nan || r.maxIdle > 120) {
+        failedChecks++;
+        console.log(`  check failed: ${id} ${s} seed ${seed} day ${r.days}: overlaps ${r.overlaps} nan ${r.nan} maxIdle ${r.maxIdle.toFixed(1)} s`);
+      }
       d.push(r.days); sc.push(r.score);
     }
     const ds = stat(d), ss = stat(sc);

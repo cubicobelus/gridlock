@@ -36,7 +36,10 @@ function less(x, y) { return x[0] < y[0] || (x[0] === y[0] && x[1] < y[1]); }
 export function transitionOK(node, e1, e2) {
   if (e1.kind === 'ramp' || e2.kind === 'ramp') return true;
   if (node.round) return true;
-  return angleIdx(e1.di, e2.di) <= 2;
+  const d = angleIdx(e1.di, e2.di);
+  // at a merge (two arms 45 degrees apart) a car may double back between those
+  // two arms: a slow turn that blocks the whole crossing while it is made
+  return d <= 2 || (d === 3 && !!node.mp);
 }
 
 export function edgeCost(game, e) {

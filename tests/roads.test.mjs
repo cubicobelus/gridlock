@@ -51,14 +51,17 @@ test('rejections have short reasons', () => {
   assert.equal(canAct(g, { type: 'bridge', path: [[1, 1], [2, 1], [3, 1]] }).ok, false);
 });
 
-test('no hairpins: a turn sharper than 90 degrees is refused at either end', () => {
+test('merges: a slanted road may join a straight one 45 degrees apart', () => {
   const g = mk();
-  act(g, { type: 'road', from: [5, 5], to: [6, 5] }); // east
-  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 4] }).reason, 'Too sharp a turn');
-  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 6] }).reason, 'Too sharp a turn');
-  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [5, 6] }).ok, true); // 90 degrees is fine
-  assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [5, 4] }).ok, false); // other end
-  assert.equal(canAct(g, { type: 'road', from: [7, 5], to: [6, 5] }).ok, true);
+  line(g, [3, 5], [9, 5]); // straight east-west road
+  assert.deepEqual(act(g, { type: 'road', from: [6, 5], to: [5, 4] }), { ok: true }); // slant joins at (6,5)
+  assert.deepEqual(act(g, { type: 'road', from: [6, 5], to: [7, 6] }), { ok: true }); // and the other side
+  const { nodes, edges } = RT(g).graph;
+  const n = nodes.get('6,5');
+  assert.ok(n.mp && n.mp.length >= 2, 'merge node marked');
+  // the crossing lanes stop further back and release later, but still fit a one-tile road
+  const stops = [...edges.values()].filter((e) => e.stopTo).map((e) => e.stopTo);
+  assert.ok(stops.length >= 2 && stops.every((s) => s > T.STOP_D && s < 0.75), 'stops ' + stops);
 });
 
 test('a diagonal may not cut between two blocked tiles or cross another diagonal', () => {
@@ -72,13 +75,13 @@ test('a diagonal may not cut between two blocked tiles or cross another diagonal
   assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [5, 6] }).reason, 'Roads would cross');
 });
 
-test('turn speeds: straight 100%, 45 degrees 70%, 90 degrees 40%', () => {
+test('turn speeds: straight 100%, 45 degrees 85%, 90 degrees 30%', () => {
   const node = { round: false };
   assert.equal(moveFactor(node, 2, 2), 1);
-  assert.equal(moveFactor(node, 2, 3), 0.7);
-  assert.equal(moveFactor(node, 2, 1), 0.7);
-  assert.equal(moveFactor(node, 2, 4), 0.4);
-  assert.deepEqual(T.TURN_FACTOR, [1, 0.7, 0.4]);
+  assert.equal(moveFactor(node, 2, 3), 0.85);
+  assert.equal(moveFactor(node, 2, 1), 0.85);
+  assert.equal(moveFactor(node, 2, 4), 0.3);
+  assert.deepEqual(T.TURN_FACTOR, [1, 0.85, 0.3]);
   assert.equal(T.V_ROAD, 1.8);
   assert.equal(T.V_HIGHWAY, 2 * T.V_ROAD);
 });

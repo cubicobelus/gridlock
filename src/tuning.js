@@ -3,8 +3,8 @@
 // time
 export const STEP_MS = 50;
 export const DT = 0.05;                 // seconds per step
-export const DAY_S = 60;
-export const STEPS_PER_DAY = 1200;      // DAY_S / DT
+export const DAY_S = 40;                // was 60; shorter days keep the run moving (Ethan, 2026-11-22)
+export const STEPS_PER_DAY = Math.round(DAY_S / DT);
 export const secs = (s) => Math.round(s / DT);
 
 // cars
@@ -15,8 +15,10 @@ export const BRAKE = 4;                 // max braking
 export const BRAKE_COMFORT = 3.5;       // used when planning stops
 export const MIN_GAP = 0.45;            // centre to centre, soft
 export const HARD_GAP = 0.32;           // never closer than this
-export const TURN_FACTOR = [1, 0.7, 0.4]; // straight, 45, 90 degrees
-export const TURN_FACTOR_WIDE = 0.2;    // 135-degree turns and anything sharper (ramps, emergency turns)
+// straight, 45, 90 degrees. A 45-degree bend is a merge and barely slows a car;
+// right angles and sharper slow it hard (Ethan, 2026-11-22).
+export const TURN_FACTOR = [1, 0.85, 0.3];
+export const TURN_FACTOR_WIDE = 0.15;   // 135-degree turns and anything sharper (ramps, emergency turns)
 export const ROUNDABOUT_FACTOR = 0.5;
 export const ROUNDABOUT_HOLD_S = 0.8;   // a ring slot stays taken this long
 export const ARRIVE_SPEED = 1.5;

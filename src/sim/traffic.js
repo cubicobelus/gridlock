@@ -6,6 +6,9 @@ import { findRoute } from './path.js';
 import { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } from './demand.js';
 
 const R = T.STOP_D;
+// per-lane stop line and release distance (longer at merges, see markMerges)
+const stopTo = (e) => e.stopTo || R;
+const clearFrom = (e) => e.clearFrom || R;
 
 // ---------- helpers ----------
 const axisOf = (di) => (di === 0 || di === 4 || di === 1 || di === 5 ? 'ns' : 'ew');
@@ -156,7 +159,7 @@ function replanIfNeeded(game, rt, c) {
   if (!need && c.rt.length && !g.edges.has(c.rt[0])) need = true;
   const e = edgeOf(rt, c);
   if (!e) return;
-  const committed = !c.gh && getRes(c, e.to) && c.s > e.len - R - 1e-6;
+  const committed = !c.gh && getRes(c, e.to) && c.s > e.len - stopTo(e) - 1e-6;
   // a long wait: look for another way round
   if (!need && c.stopT >= T.REROUTE_S && !getRes(c, e.to)) {
     c.stopT = 0;
@@ -288,7 +291,7 @@ function arbitrate(game, rt, key, list, newCars) {
     let roomBlock = false;
     if (ok && rq.nxt) {
       const d = leaderDist(rt, rq.nxt, rq.rest, 1);
-      const need = prio ? R + T.HARD_GAP + 0.03 : R + T.MIN_GAP + 0.05;
+      const cf = clearFrom(rq.nxt), need = prio ? cf + T.HARD_GAP + 0.03 : cf + T.MIN_GAP + 0.05;
       if (d < need) {
         ok = false; roomBlock = true;
         for (const q of rq.nxt.q) if (q.length) blockers.push(q[0].id);
@@ -403,7 +406,7 @@ function moveCar(game, rt, c, arrivals) {
   const up = getRes(c, e.to);
   const nxt = !c.nr && c.rt.length ? g.edges.get(c.rt[0]) : null;
   const finalNode = !c.nr && c.rt.length === 0;
-  const distZ = e.len - R - c.s;
+  const distZ = e.len - stopTo(e) - c.s;
   let allowed = e.vmax;
   if (up && (nxt || finalNode)) {
     const node = g.nodes.get(e.to);
@@ -422,7 +425,7 @@ function moveCar(game, rt, c, arrivals) {
   vn = Math.max(vn, c.v - T.BRAKE * dt, 0);
   let sn = c.s + (c.v + vn) / 2 * dt;
   if (gp) sn = Math.min(sn, c.s + Math.max(0, gp.d - T.HARD_GAP));
-  if (!up) sn = Math.min(sn, Math.max(c.s, e.len - R));
+  if (!up) sn = Math.min(sn, Math.max(c.s, e.len - stopTo(e)));
   vn = (sn - c.s) / dt;
   c.braking = vn < c.v - 0.02 || vn < 0.05;
   if (vn < 0.05) { c.idle += dt; c.stopT += dt; if (c.idle > game.stats.maxIdle) game.stats.maxIdle = c.idle; }
@@ -508,7 +511,7 @@ export function trafficStep(game) {
     const e = edgeOf(rt, c);
     if (!e) continue;
     if (getRes(c, e.to)) continue;
-    const distZ = e.len - R - c.s;
+    const distZ = e.len - stopTo(e) - c.s;
     if (distZ > 0.25 + c.v * c.v / (2 * T.BRAKE_COMFORT)) continue;
     if (e.q) {
       const q = e.q[c.ln];
@@ -568,7 +571,7 @@ export function trafficStep(game) {
     for (const r of c.rs.slice()) {
       if (r.n === e.to) continue;
       if (!c.gh && r.n === e.from) {
-        if (c.s >= R && step >= r.hold) dropRes(rt, c, r);
+        if (c.s >= clearFrom(e) && step >= r.hold) dropRes(rt, c, r);
       } else dropRes(rt, c, r);
     }
   }
@@ -634,9 +637,10 @@ export function auditCars(game) {
       if (!l) continue;
       for (const b of l) {
         if (b.c.id <= a.c.id || a.layer !== b.layer) continue;
-        if (a.c.e === b.c.e && a.c.ln === b.c.ln) {
-          if (Math.abs(a.c.s - b.c.s) < T.HARD_GAP - 0.02) out.overlaps++;
-        } else if (Math.hypot(a.px - b.px, a.py - b.py) < 0.16) out.overlaps++;
+        let hit = false;
+        if (a.c.e === b.c.e && a.c.ln === b.c.ln) hit = Math.abs(a.c.s - b.c.s) < T.HARD_GAP - 0.02;
+        else hit = Math.hypot(a.px - b.px, a.py - b.py) < 0.16;
+        if (hit) { out.overlaps++; (out.pairs || (out.pairs = [])).push([a, b]); }
       }
     }
   }

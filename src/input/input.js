@@ -113,8 +113,8 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
       const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
       if (Math.max(Math.abs(vx), Math.abs(vy)) < 0.75) break;
       // Try the step toward the cursor, then the two neighbouring directions
-      // (closest to the cursor first). This steps around hairpins and tight
-      // gaps instead of stopping the stroke.
+      // (closest to the cursor first). This steps around tight gaps and
+      // blocked tiles instead of stopping the stroke.
       const [dx, dy] = snapStep(vx, vy);
       const i0 = RING.findIndex(d => d[0] === dx && d[1] === dy);
       const cands = [RING[i0], RING[(i0 + 1) % 8], RING[(i0 + 7) % 8]]
