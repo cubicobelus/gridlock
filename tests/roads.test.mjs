@@ -51,7 +51,33 @@ test('rejections have short reasons', () => {
   assert.equal(canAct(g, { type: 'bridge', path: [[1, 1], [2, 1], [3, 1]] }).ok, false);
 });
 
-test('merges: a slanted road may join a straight one 45 degrees apart', () => {
+test('merges off: no two roads may leave a tile 45 degrees apart', { skip: T.MERGES }, () => {
+  const g = mk();
+  line(g, [3, 5], [9, 5]);
+  assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [5, 4] }).reason, 'Too sharp a turn');
+  assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [7, 6] }).reason, 'Too sharp a turn');
+  assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [6, 6] }).ok, true); // 90 degrees is fine
+});
+
+test('a bare hairpin corner is refused; a slant joining a straight road is not', { skip: !T.MERGES }, () => {
+  const g = mk();
+  act(g, { type: 'road', from: [5, 5], to: [6, 5] }); // east, (5,5) is a road end
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 4] }).reason, 'Too sharp a turn');
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 6] }).reason, 'Too sharp a turn');
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [5, 6] }).ok, true); // 90 degrees is fine
+  // once the road runs straight on through (5,5), the slant may join it
+  act(g, { type: 'road', from: [4, 5], to: [5, 5] });
+  assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 4] }).ok, true);
+  // and a straight road may be drawn through the end of a slant
+  const g2 = mk();
+  act(g2, { type: 'road', from: [10, 10], to: [11, 9] }); // slant ending at (10,10)
+  assert.equal(canAct(g2, { type: 'road', from: [10, 10], to: [11, 10] }).reason, 'Too sharp a turn'); // E is 45 from the slant
+  act(g2, { type: 'road', from: [10, 10], to: [9, 10] }); // W: a gentle bend
+  assert.equal(canAct(g2, { type: 'road', from: [10, 10], to: [11, 10] }).ok, true); // now E makes W-E straight through
+  assert.equal(canAct(g2, { type: 'road', from: [10, 10], to: [10, 9] }).reason, 'Too sharp a turn'); // N: 45 from the slant, no N-S road
+});
+
+test('merges: a slanted road may join a straight one 45 degrees apart', { skip: !T.MERGES }, () => {
   const g = mk();
   line(g, [3, 5], [9, 5]); // straight east-west road
   assert.deepEqual(act(g, { type: 'road', from: [6, 5], to: [5, 4] }), { ok: true }); // slant joins at (6,5)
@@ -60,8 +86,9 @@ test('merges: a slanted road may join a straight one 45 degrees apart', () => {
   const n = nodes.get('6,5');
   assert.ok(n.mp && n.mp.length >= 2, 'merge node marked');
   // the crossing lanes stop further back and release later, but still fit a one-tile road
-  const stops = [...edges.values()].filter((e) => e.stopTo).map((e) => e.stopTo);
-  assert.ok(stops.length >= 2 && stops.every((s) => s > T.STOP_D && s < 0.75), 'stops ' + stops);
+  const stopped = [...edges.values()].filter((e) => e.stopTo);
+  assert.ok(stopped.length >= 2, 'stop lines moved');
+  for (const e of stopped) assert.ok(e.stopTo > T.STOP_D && e.stopTo <= e.len - 0.05 + 1e-9 && (e.len - e.stopTo >= T.STOP_D || e.chain), e.id + ' stop ' + e.stopTo);
 });
 
 test('a diagonal may not cut between two blocked tiles or cross another diagonal', () => {

@@ -19,6 +19,9 @@ export const HARD_GAP = 0.32;           // never closer than this
 // right angles and sharper slow it hard (Ethan, 2026-11-22).
 export const TURN_FACTOR = [1, 0.85, 0.3];
 export const TURN_FACTOR_WIDE = 0.15;   // 135-degree turns and anything sharper (ramps, emergency turns)
+// Slanted roads joining straight ones at 45 degrees. Off: in the bot they jam
+// and cars overlap at the merge (B-5); the sim code stays for a redesign.
+export const MERGES = false;
 export const ROUNDABOUT_FACTOR = 0.5;
 export const ROUNDABOUT_HOLD_S = 0.8;   // a ring slot stays taken this long
 export const ARRIVE_SPEED = 1.5;

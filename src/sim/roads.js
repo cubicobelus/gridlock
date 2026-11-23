@@ -54,7 +54,19 @@ function diagonalPastCorner(game, x, y) {
   return false;
 }
 
-const blockedTile = (game, x, y) => !isLand(terr(game, x, y)) || !!buildingAt(game, x, y);
+// Can a road leave a tile that has roads `m`, in direction i? Two roads 45
+// degrees apart are fine only when one of them runs straight on through the
+// tile (a slant joining a straight road), whichever is drawn first.
+function mergeOK(m, i) {
+  for (let k = 0; k < 8; k++) {
+    if (!T.MERGES && (m & (1 << k)) && angleDiff(i, k) === 1) return false;
+    if (!(m & (1 << k)) || angleDiff(i, k) !== 1) continue;
+    if (!(m & (1 << ((k + 4) % 8))) && !(m & (1 << ((i + 4) % 8)))) return false;
+  }
+  return true;
+}
+
+const blockedTile =(game, x, y) => !isLand(terr(game, x, y)) || !!buildingAt(game, x, y);
 
 // ---------- validation of one road link ----------
 export function validateLink(game, ax, ay, bx, by, extraMaskA = 0, extraMaskB = 0) {
@@ -74,8 +86,11 @@ export function validateLink(game, ax, ay, bx, by, extraMaskA = 0, extraMaskB = 
     if (rampBits(game, ax + dx, ay) || rampBits(game, ax, ay + dy)) return fail('Too close to a ramp');
   }
   const ma = maskAt(game, ax, ay) | extraMaskA, mb = maskAt(game, bx, by) | extraMaskB;
-  // Two roads may leave a tile 45 degrees apart: a slanted road joining a
-  // straight one is a merge (see markMerges). Ethan, 2026-11-22.
+  // A slanted road may join a straight road that runs on through the tile: a
+  // merge (see markMerges). Ethan, 2026-11-22. Any other pair of roads 45
+  // degrees apart (a bare hairpin corner) is still refused; the drawing input
+  // steps around it.
+  if (!mergeOK(ma, i) || !mergeOK(mb, (i + 4) % 8)) return fail('Too sharp a turn');
   const ra = rampBits(game, ax, ay), rb = rampBits(game, bx, by);
   for (let j = 0; j < 8; j++) {
     if ((ra & (1 << j)) && angleDiff(i, j) <= 1) return fail('Too close to a ramp');
@@ -384,9 +399,10 @@ export function buildGraph(game) {
 // (e.stopTo) and a car leaving on the other lane keeps its reservation until it
 // is past the crossing (e.clearFrom). node.mp lists the movement pairs that
 // meet there: [din of the incoming lane, dout of the outgoing lane].
-// The two lanes meet at a shallow 45 degrees, so two cars this far either side
-// of the crossing are still 0.32 * 0.77 = 0.25 apart.
-const MERGE_CLEAR = 0.32;
+// The lanes meet at 45 degrees. A car stopped d before the crossing is d * 0.71
+// from the other lane, so it stops ~0.22-0.24 back; a leaving car keeps the
+// crossing until it is 0.2 past it.
+const MERGE_STOP = 0.24, MERGE_RELEASE = 0.2;
 function markMerges(nodes, edges) {
   const o = T.LANE_OFFSET;
   for (const n of nodes.values()) {
@@ -404,8 +420,15 @@ function markMerges(nodes, edges) {
       if (!(s1 > 0 && s2 > 0 && s1 < 1 && s2 < 1)) continue;
       const ein = edges.get(eu.to + '>' + eu.from), eout = ew;
       if (!ein) continue;
-      ein.stopTo = Math.max(ein.stopTo || T.STOP_D, s1 + MERGE_CLEAR);
-      eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, s2 + MERGE_CLEAR);
+      // Capped so a stopped car never sits inside the crossing at the lane's
+      // other end: overlapping zones on a one-tile road deadlock (B-5).
+      // On a short incoming lane the stop line can fall inside the crossing at
+      // the lane's other end; then a car must reserve both crossings before it
+      // enters the lane (e.chain), so it never stops on it (B-5).
+      const farB = T.STOP_D + 0.03;
+      ein.stopTo = Math.max(ein.stopTo || T.STOP_D, Math.min(s1 + MERGE_STOP, ein.len - 0.05));
+      if (ein.len - ein.stopTo < T.STOP_D + 0.03) ein.chain = true;
+      eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, Math.min(s2 + MERGE_RELEASE, eout.len - farB));
       (n.mp || (n.mp = [])).push([ein.di, eout.di]);
     }
   }

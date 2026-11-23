@@ -297,6 +297,23 @@ function arbitrate(game, rt, key, list, newCars) {
         for (const q of rq.nxt.q) if (q.length) blockers.push(q[0].id);
       }
     }
+    // a short lane into a merge: also take the merge crossing now (see markMerges)
+    let chain = null;
+    if (ok && rq.nxt && rq.nxt.chain) {
+      const key2 = rq.nxt.to, node2 = g.nodes.get(key2);
+      const nn = rq.rest.length > 1 ? g.edges.get(rq.rest[1]) : null;
+      const mv2 = rq.nxt.di * 9 + (nn ? nn.di : 8);
+      const ax2 = axisOf(rq.nxt.di);
+      if (node2.light && node2.light.phase !== ax2) { ok = false; blockers.push(-1); }
+      for (const h of rt.res.get(key2) || []) {
+        if (h.car === c.id) continue;
+        if (conflicts(node2, mv2, h.m, h.e === rq.nxt.id)) { ok = false; blockers.push(h.car); }
+      }
+      if (ok) {
+        const v2 = nn ? Math.min(rq.nxt.vmax, nn.vmax) * moveFactor(node2, rq.nxt.di, nn.di) : T.ARRIVE_SPEED;
+        chain = { key2, mv2, v2, e: rq.nxt.id };
+      }
+    }
     if (!ok) {
       if (!roomBlock) pend.push(rq);
       if (axis) cnt[axis].wait++;
@@ -317,8 +334,8 @@ function arbitrate(game, rt, key, list, newCars) {
         hid: L.hid, wid: L.wid, phase: L.phase, t0: L.t0, ideal: L.ideal, idle: 0, stopT: 0, ws: null,
         prio: 0, bl: [], gh: null, et: step, fail: 0, dead: false,
       };
-      const r = addRes(rt, key, nc, rq.mv, step, vNode, hold, null);
-      void r;
+      addRes(rt, key, nc, rq.mv, step, vNode, hold, null);
+      if (chain) addRes(rt, chain.key2, nc, chain.mv2, step, chain.v2, 0, chain.e).ahead = chain.e;
       e0.q[nc.ln].unshift(nc);
       newCars.push(nc);
       L.done = true;
@@ -326,6 +343,7 @@ function arbitrate(game, rt, key, list, newCars) {
       onLaunched(game, L);
     } else {
       addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId);
+      if (chain) addRes(rt, chain.key2, c, chain.mv2, step, chain.v2, 0, chain.e).ahead = chain.e;
       c.ws = null; c.prio = 0;
       holders = rt.res.get(key);
     }
@@ -570,6 +588,8 @@ export function trafficStep(game) {
     if (!e) continue;
     for (const r of c.rs.slice()) {
       if (r.n === e.to) continue;
+      // a merge crossing taken ahead (chain): keep it while the car is still on its way there
+      if (r.ahead && r.ahead !== c.e && c.rt.includes(r.ahead)) continue;
       if (!c.gh && r.n === e.from) {
         if (c.s >= clearFrom(e) && step >= r.hold) dropRes(rt, c, r);
       } else dropRes(rt, c, r);
