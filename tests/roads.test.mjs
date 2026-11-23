@@ -59,7 +59,20 @@ test('merges off: no two roads may leave a tile 45 degrees apart', { skip: T.MER
   assert.equal(canAct(g, { type: 'road', from: [6, 5], to: [6, 6] }).ok, true); // 90 degrees is fine
 });
 
-test('a bare hairpin corner is refused; a slant joining a straight road is not', { skip: !T.MERGES }, () => {
+test('any road ends can be joined: the 2x2 with a crossing diagonal (Ethan, 2026-11-22)', { skip: !(T.MERGES && T.MERGE_ANY) }, () => {
+  const g = mk();
+  // top-left road ends at (10,10) coming from the north-west; bottom-right road
+  // starts at (11,11) going south-east; a short diagonal runs (10,11)-(11,10)
+  act(g, { type: 'road', from: [8, 8], to: [9, 9] }); act(g, { type: 'road', from: [9, 9], to: [10, 10] });
+  act(g, { type: 'road', from: [11, 11], to: [12, 12] }); act(g, { type: 'road', from: [12, 12], to: [13, 13] });
+  act(g, { type: 'road', from: [10, 11], to: [11, 10] });
+  assert.equal(canAct(g, { type: 'road', from: [10, 10], to: [11, 11] }).reason, 'Roads would cross');
+  assert.deepEqual(act(g, { type: 'road', from: [10, 10], to: [11, 10] }), { ok: true }); // top-left to top-right
+  assert.deepEqual(act(g, { type: 'road', from: [11, 10], to: [11, 11] }), { ok: true }); // top-right to bottom-right
+  assert.deepEqual(act(g, { type: 'road', from: [10, 10], to: [10, 11] }), { ok: true }); // and the other side
+});
+
+test('a bare hairpin corner is refused; a slant joining a straight road is not', { skip: !T.MERGES || T.MERGE_ANY }, () => {
   const g = mk();
   act(g, { type: 'road', from: [5, 5], to: [6, 5] }); // east, (5,5) is a road end
   assert.equal(canAct(g, { type: 'road', from: [5, 5], to: [6, 4] }).reason, 'Too sharp a turn');

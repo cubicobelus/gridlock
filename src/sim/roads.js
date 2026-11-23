@@ -60,6 +60,7 @@ function diagonalPastCorner(game, x, y) {
 function mergeOK(m, i) {
   for (let k = 0; k < 8; k++) {
     if (!T.MERGES && (m & (1 << k)) && angleDiff(i, k) === 1) return false;
+    if (T.MERGE_ANY) continue;
     if (!(m & (1 << k)) || angleDiff(i, k) !== 1) continue;
     if (!(m & (1 << ((k + 4) % 8))) && !(m & (1 << ((i + 4) % 8)))) return false;
   }
@@ -420,15 +421,14 @@ function markMerges(nodes, edges) {
       if (!(s1 > 0 && s2 > 0 && s1 < 1 && s2 < 1)) continue;
       const ein = edges.get(eu.to + '>' + eu.from), eout = ew;
       if (!ein) continue;
-      // Capped so a stopped car never sits inside the crossing at the lane's
-      // other end: overlapping zones on a one-tile road deadlock (B-5).
-      // On a short incoming lane the stop line can fall inside the crossing at
-      // the lane's other end; then a car must reserve both crossings before it
-      // enters the lane (e.chain), so it never stops on it (B-5).
-      const farB = T.STOP_D + 0.03;
-      ein.stopTo = Math.max(ein.stopTo || T.STOP_D, Math.min(s1 + MERGE_STOP, ein.len - 0.05));
-      if (ein.len - ein.stopTo < T.STOP_D + 0.03) ein.chain = true;
-      eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, Math.min(s2 + MERGE_RELEASE, eout.len - farB));
+      // The waiting car stops before the lanes cross. On a one-tile road that
+      // is up to 0.4 into the tile, a hair inside the crossing behind it, which
+      // traffic.js lets it release at its stop line (holding both deadlocked).
+      ein.stopTo = Math.max(ein.stopTo || T.STOP_D, Math.min(s1 + MERGE_STOP, ein.len - 0.4));
+      // A leaving car keeps the crossing until past the lanes' crossing point;
+      // it never has to stop before that (the far end's stop line is beyond it,
+      // and cars only enter a road with room to get that far).
+      eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, Math.min(s2 + MERGE_RELEASE, eout.len - T.STOP_D - 0.03));
       (n.mp || (n.mp = [])).push([ein.di, eout.di]);
     }
   }

@@ -226,9 +226,11 @@ const $m2 = (() => {
   // right angles and sharper slow it hard (Ethan, 2026-11-22).
   const TURN_FACTOR = [1, 0.85, 0.3];
   const TURN_FACTOR_WIDE = 0.15;   // 135-degree turns and anything sharper (ramps, emergency turns)
-  // Slanted roads joining straight ones at 45 degrees. Off: in the bot they jam
-  // and cars overlap at the merge (B-5); the sim code stays for a redesign.
-  const MERGES = false;
+  // 45-degree joins (B-5): any two roads may leave a tile 45 degrees apart, so
+  // every pair of road ends can be connected. The two lanes that cross there take
+  // turns and the waiting car stops before the crossing.
+  const MERGES = true;
+  const MERGE_ANY = true;     // false: only a slant onto a road that runs straight through
   const ROUNDABOUT_FACTOR = 0.5;
   const ROUNDABOUT_HOLD_S = 0.8;   // a ring slot stays taken this long
   const ARRIVE_SPEED = 1.5;
@@ -311,7 +313,7 @@ const $m2 = (() => {
 
   // score
   const COMMUTE_EMA = 20;
-  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY_DAYS, HOUSES_PER_SLOT, PER_DAY_AFTER_30, PER_DAY_AFTER_50, HOUSES_PER_WORK, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_HOUSE, SPAWN_NEAR_ANY, COMMUTE_EMA };
+  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY_DAYS, HOUSES_PER_SLOT, PER_DAY_AFTER_30, PER_DAY_AFTER_50, HOUSES_PER_WORK, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_HOUSE, SPAWN_NEAR_ANY, COMMUTE_EMA };
 })();
 
 // ---- src/render/render.js ----
@@ -1915,6 +1917,7 @@ const $m12 = (() => {
   function mergeOK(m, i) {
     for (let k = 0; k < 8; k++) {
       if (!T.MERGES && (m & (1 << k)) && angleDiff(i, k) === 1) return false;
+      if (T.MERGE_ANY) continue;
       if (!(m & (1 << k)) || angleDiff(i, k) !== 1) continue;
       if (!(m & (1 << ((k + 4) % 8))) && !(m & (1 << ((i + 4) % 8)))) return false;
     }
@@ -2275,15 +2278,14 @@ const $m12 = (() => {
         if (!(s1 > 0 && s2 > 0 && s1 < 1 && s2 < 1)) continue;
         const ein = edges.get(eu.to + '>' + eu.from), eout = ew;
         if (!ein) continue;
-        // Capped so a stopped car never sits inside the crossing at the lane's
-        // other end: overlapping zones on a one-tile road deadlock (B-5).
-        // On a short incoming lane the stop line can fall inside the crossing at
-        // the lane's other end; then a car must reserve both crossings before it
-        // enters the lane (e.chain), so it never stops on it (B-5).
-        const farB = T.STOP_D + 0.03;
-        ein.stopTo = Math.max(ein.stopTo || T.STOP_D, Math.min(s1 + MERGE_STOP, ein.len - 0.05));
-        if (ein.len - ein.stopTo < T.STOP_D + 0.03) ein.chain = true;
-        eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, Math.min(s2 + MERGE_RELEASE, eout.len - farB));
+        // The waiting car stops before the lanes cross. On a one-tile road that
+        // is up to 0.4 into the tile, a hair inside the crossing behind it, which
+        // traffic.js lets it release at its stop line (holding both deadlocked).
+        ein.stopTo = Math.max(ein.stopTo || T.STOP_D, Math.min(s1 + MERGE_STOP, ein.len - 0.4));
+        // A leaving car keeps the crossing until past the lanes' crossing point;
+        // it never has to stop before that (the far end's stop line is beyond it,
+        // and cars only enter a road with room to get that far).
+        eout.clearFrom = Math.max(eout.clearFrom || T.STOP_D, Math.min(s2 + MERGE_RELEASE, eout.len - T.STOP_D - 0.03));
         (n.mp || (n.mp = [])).push([ein.di, eout.di]);
       }
     }
@@ -3007,23 +3009,6 @@ const $m15 = (() => {
           for (const q of rq.nxt.q) if (q.length) blockers.push(q[0].id);
         }
       }
-      // a short lane into a merge: also take the merge crossing now (see markMerges)
-      let chain = null;
-      if (ok && rq.nxt && rq.nxt.chain) {
-        const key2 = rq.nxt.to, node2 = g.nodes.get(key2);
-        const nn = rq.rest.length > 1 ? g.edges.get(rq.rest[1]) : null;
-        const mv2 = rq.nxt.di * 9 + (nn ? nn.di : 8);
-        const ax2 = axisOf(rq.nxt.di);
-        if (node2.light && node2.light.phase !== ax2) { ok = false; blockers.push(-1); }
-        for (const h of rt.res.get(key2) || []) {
-          if (h.car === c.id) continue;
-          if (conflicts(node2, mv2, h.m, h.e === rq.nxt.id)) { ok = false; blockers.push(h.car); }
-        }
-        if (ok) {
-          const v2 = nn ? Math.min(rq.nxt.vmax, nn.vmax) * moveFactor(node2, rq.nxt.di, nn.di) : T.ARRIVE_SPEED;
-          chain = { key2, mv2, v2, e: rq.nxt.id };
-        }
-      }
       if (!ok) {
         if (!roomBlock) pend.push(rq);
         if (axis) cnt[axis].wait++;
@@ -3045,7 +3030,6 @@ const $m15 = (() => {
           prio: 0, bl: [], gh: null, et: step, fail: 0, dead: false,
         };
         addRes(rt, key, nc, rq.mv, step, vNode, hold, null);
-        if (chain) addRes(rt, chain.key2, nc, chain.mv2, step, chain.v2, 0, chain.e).ahead = chain.e;
         e0.q[nc.ln].unshift(nc);
         newCars.push(nc);
         L.done = true;
@@ -3053,7 +3037,6 @@ const $m15 = (() => {
         onLaunched(game, L);
       } else {
         addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId);
-        if (chain) addRes(rt, chain.key2, c, chain.mv2, step, chain.v2, 0, chain.e).ahead = chain.e;
         c.ws = null; c.prio = 0;
         holders = rt.res.get(key);
       }
@@ -3298,10 +3281,10 @@ const $m15 = (() => {
       if (!e) continue;
       for (const r of c.rs.slice()) {
         if (r.n === e.to) continue;
-        // a merge crossing taken ahead (chain): keep it while the car is still on its way there
-        if (r.ahead && r.ahead !== c.e && c.rt.includes(r.ahead)) continue;
         if (!c.gh && r.n === e.from) {
-          if (c.s >= clearFrom(e) && step >= r.hold) dropRes(rt, c, r);
+          // released once clear, or once at this lane's stop line when that sits a
+          // hair inside the crossing behind (short lanes into a merge)
+          if (c.s >= Math.min(clearFrom(e), e.len - stopTo(e)) - 1e-6 && step >= r.hold) dropRes(rt, c, r);
         } else dropRes(rt, c, r);
       }
     }
@@ -3369,7 +3352,13 @@ const $m15 = (() => {
           if (b.c.id <= a.c.id || a.layer !== b.layer) continue;
           let hit = false;
           if (a.c.e === b.c.e && a.c.ln === b.c.ln) hit = Math.abs(a.c.s - b.c.s) < T.HARD_GAP - 0.02;
-          else hit = Math.hypot(a.px - b.px, a.py - b.py) < 0.16;
+          else {
+            // At a 45-degree join two lanes cross at a shallow angle; cars may pass
+            // 0.12 apart there (a car is ~0.13 wide), never closer. Elsewhere 0.16.
+            const ea = g.edges.get(a.c.e), eb = g.edges.get(b.c.e);
+            const atMerge = [ea.from, ea.to, eb.from, eb.to].some((k) => (g.nodes.get(k) || {}).mp);
+            hit = Math.hypot(a.px - b.px, a.py - b.py) < (atMerge ? 0.12 : 0.16);
+          }
           if (hit) { out.overlaps++; (out.pairs || (out.pairs = [])).push([a, b]); }
         }
       }

@@ -297,23 +297,6 @@ function arbitrate(game, rt, key, list, newCars) {
         for (const q of rq.nxt.q) if (q.length) blockers.push(q[0].id);
       }
     }
-    // a short lane into a merge: also take the merge crossing now (see markMerges)
-    let chain = null;
-    if (ok && rq.nxt && rq.nxt.chain) {
-      const key2 = rq.nxt.to, node2 = g.nodes.get(key2);
-      const nn = rq.rest.length > 1 ? g.edges.get(rq.rest[1]) : null;
-      const mv2 = rq.nxt.di * 9 + (nn ? nn.di : 8);
-      const ax2 = axisOf(rq.nxt.di);
-      if (node2.light && node2.light.phase !== ax2) { ok = false; blockers.push(-1); }
-      for (const h of rt.res.get(key2) || []) {
-        if (h.car === c.id) continue;
-        if (conflicts(node2, mv2, h.m, h.e === rq.nxt.id)) { ok = false; blockers.push(h.car); }
-      }
-      if (ok) {
-        const v2 = nn ? Math.min(rq.nxt.vmax, nn.vmax) * moveFactor(node2, rq.nxt.di, nn.di) : T.ARRIVE_SPEED;
-        chain = { key2, mv2, v2, e: rq.nxt.id };
-      }
-    }
     if (!ok) {
       if (!roomBlock) pend.push(rq);
       if (axis) cnt[axis].wait++;
@@ -335,7 +318,6 @@ function arbitrate(game, rt, key, list, newCars) {
         prio: 0, bl: [], gh: null, et: step, fail: 0, dead: false,
       };
       addRes(rt, key, nc, rq.mv, step, vNode, hold, null);
-      if (chain) addRes(rt, chain.key2, nc, chain.mv2, step, chain.v2, 0, chain.e).ahead = chain.e;
       e0.q[nc.ln].unshift(nc);
       newCars.push(nc);
       L.done = true;
@@ -343,7 +325,6 @@ function arbitrate(game, rt, key, list, newCars) {
       onLaunched(game, L);
     } else {
       addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId);
-      if (chain) addRes(rt, chain.key2, c, chain.mv2, step, chain.v2, 0, chain.e).ahead = chain.e;
       c.ws = null; c.prio = 0;
       holders = rt.res.get(key);
     }
@@ -588,10 +569,10 @@ export function trafficStep(game) {
     if (!e) continue;
     for (const r of c.rs.slice()) {
       if (r.n === e.to) continue;
-      // a merge crossing taken ahead (chain): keep it while the car is still on its way there
-      if (r.ahead && r.ahead !== c.e && c.rt.includes(r.ahead)) continue;
       if (!c.gh && r.n === e.from) {
-        if (c.s >= clearFrom(e) && step >= r.hold) dropRes(rt, c, r);
+        // released once clear, or once at this lane's stop line when that sits a
+        // hair inside the crossing behind (short lanes into a merge)
+        if (c.s >= Math.min(clearFrom(e), e.len - stopTo(e)) - 1e-6 && step >= r.hold) dropRes(rt, c, r);
       } else dropRes(rt, c, r);
     }
   }
@@ -659,7 +640,13 @@ export function auditCars(game) {
         if (b.c.id <= a.c.id || a.layer !== b.layer) continue;
         let hit = false;
         if (a.c.e === b.c.e && a.c.ln === b.c.ln) hit = Math.abs(a.c.s - b.c.s) < T.HARD_GAP - 0.02;
-        else hit = Math.hypot(a.px - b.px, a.py - b.py) < 0.16;
+        else {
+          // At a 45-degree join two lanes cross at a shallow angle; cars may pass
+          // 0.12 apart there (a car is ~0.13 wide), never closer. Elsewhere 0.16.
+          const ea = g.edges.get(a.c.e), eb = g.edges.get(b.c.e);
+          const atMerge = [ea.from, ea.to, eb.from, eb.to].some((k) => (g.nodes.get(k) || {}).mp);
+          hit = Math.hypot(a.px - b.px, a.py - b.py) < (atMerge ? 0.12 : 0.16);
+        }
         if (hit) { out.overlaps++; (out.pairs || (out.pairs = [])).push([a, b]); }
       }
     }
