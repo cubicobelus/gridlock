@@ -6,15 +6,12 @@ import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createScreens } from './ui/screens.js';
 import { loadProgress, saveProgress, loadResume, saveResume, clearResume } from './ui/store.js';
+import * as sim from './sim/game.js';
 
-const FAKE = new URLSearchParams(location.search).get('fake') === '1';
 const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
 function fatal(msg) { ui.innerHTML = `<div class="overlay show"><div class="box"><h2>Can't start</h2><p style="color:#8a92b2;margin:0">${msg}</p></div></div>`; }
 
-let sim;
-try { sim = FAKE ? await import('../dev/fake-game.js') : await import('./sim/game.js'); }
-catch (e) { fatal('The game engine is not available yet. Try ?fake=1 for the test stand-in.'); throw e; }
 const { STEP_MS } = sim;
 
 const cam = new Camera(), renderer = createRenderer(canvas), audio = createAudio();
@@ -22,14 +19,17 @@ const progress = loadProgress();
 let maps = [], run = null, last = performance.now(), hidden = document.hidden, tipPos = null, soundCount = 0;
 
 // ---------- maps ----------
+// The single-file build (commute.html) carries the maps in COMMUTE_MAPS; the
+// dev page reads them from maps/.
 async function loadMaps() {
-  if (FAKE) return sim.FAKE_MAPS.map(m => ({ ...m }));
-  const idx = await (await fetch('maps/index.json')).json();
+  const packed = globalThis.COMMUTE_MAPS;
+  const get = async (name) => packed ? packed[name] : (await fetch(`maps/${name}.json`)).json();
+  const idx = await get('index');
   const entries = Array.isArray(idx) ? idx : (idx.maps || []);
   const out = [];
   for (const e of entries) {
     const id = typeof e === 'string' ? e : e.id;
-    const def = await (await fetch(`maps/${id}.json`)).json();
+    const def = await get(id);
     out.push({ ...def, id, name: def.name || (e && e.name) || id, blurb: def.blurb || (e && e.blurb) || '' });
   }
   return out;
