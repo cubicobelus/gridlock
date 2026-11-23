@@ -14,5 +14,13 @@
 <canvas id="c"></canvas>
 <div id="ui"></div>
 <script type="module" src="src/main.js"></script>
+<script>
+  // Opened straight from the folder: browsers block the game's modules on file://
+  if (location.protocol === 'file:') document.addEventListener('DOMContentLoaded', () => {
+    document.body.innerHTML = '<div style="font:16px/1.6 system-ui,sans-serif;color:#cfd6ea;background:#0b0e18;position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px">'
+      + '<div><div style="font-size:22px;margin-bottom:8px">Commute needs its little local server</div>'
+      + 'Double-click <b>play.cmd</b> in the game folder.<br>It opens the game at http://localhost:8123/</div></div>';
+  });
+</script>
 </body>
 </html>

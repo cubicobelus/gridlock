@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2] || 8123);
@@ -24,4 +25,18 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(data);
   });
-}).listen(PORT, '127.0.0.1', () => console.log(`Commute on http://localhost:${PORT}/`));
+}).listen(PORT, '127.0.0.1', () => {
+  console.log(`Commute on http://localhost:${PORT}/  (close this window to stop)`);
+  // --open: open the game in the default browser once the server is up (play.cmd)
+  if (process.argv.includes('--open')) spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
+})
+  .on('error', (e) => {
+    // already running (for example a second double-click): that one serves the game
+    if (e.code === 'EADDRINUSE') {
+      console.log(`Already running on http://localhost:${PORT}/`);
+      if (process.argv.includes('--open')) spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => process.exit(0), 300);
+      return;
+    }
+    throw e;
+  });
