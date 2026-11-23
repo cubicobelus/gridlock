@@ -206,8 +206,8 @@ test('the five maps load, are valid and start buildings are 6 to 10 tiles apart'
     assert.equal(h.colour, 'amber');
     assert.equal(g.inventory.road, m.startRoad);
   }
-  assert.equal(loadMap('oldtown').startRoad, 42);
-  assert.equal(loadMap('sprawl').startRoad, 90);
+  assert.equal(loadMap('oldtown').startRoad, 32);
+  assert.equal(loadMap('sprawl').startRoad, 70);
   assert.deepEqual(loadMap('plain').size, [40, 24]);
   assert.deepEqual(loadMap('sprawl').size, [64, 36]);
 });

@@ -49,7 +49,7 @@
   }
  },
  "mainTool": "roundabout",
- "startRoad": 42,
+ "startRoad": 32,
  "zones": [
   {
    "name": "town",

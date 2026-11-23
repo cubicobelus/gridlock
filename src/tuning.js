@@ -46,8 +46,8 @@ export const STAY_S = 6;
 export const REST_S = 3;
 // A workplace asks for no more than its houses can serve: houses/workplaces of its
 // colour * load / TRIP_CYCLE_S, capped by the 8 s / 5 s rule. Load ramps with the days.
-export const DEMAND_LOAD_BASE = 0.4;   // share of what a very good network could carry
-export const DEMAND_LOAD_PER_DAY = 0.01;
+export const DEMAND_LOAD_BASE = 0.45;  // share of what a very good network could carry
+export const DEMAND_LOAD_PER_DAY = 0.015;
 export const IDEAL_DETOUR = 1.3;        // a very good road is this much longer than the straight line
 export const IDEAL_OVERHEAD_S = 1.5;    // starting, turning and crossings on a very good trip
 export const DEMAND_LOAD_MAX = 1.3;
@@ -75,8 +75,8 @@ export const GRIDLOCK_EVERY = 20;       // steps (1 s)
 export const GRIDLOCK_LOOP_S = 5;
 
 // roads and inventory
-export const START_ROAD = 50;
-export const CARD_ROAD = { light: 20, roundabout: 15, bridge: 20, tunnel: 15, highway: 10, road: 50 };
+export const START_ROAD = 38;
+export const CARD_ROAD = { light: 15, roundabout: 10, bridge: 15, tunnel: 10, highway: 5, road: 35 }; // cut ~30% (2026-11-22: "spammed roads and it just worked")
 export const BRIDGE_MAX_WATER = 4;
 export const TUNNEL_MAX = 6;
 export const HIGHWAY_MIN = 4;
@@ -101,8 +101,9 @@ export const PER_DAY_AFTER_30 = 2;
 export const PER_DAY_AFTER_50 = 3;
 export const HOUSES_PER_WORK = 3;
 export const TRIGGER_ZONE_WORK_DELAY = 3; // days after a trigger zone opens before workplaces may appear there
-export const SPAWN_NEAR_HOUSE = 2.6;    // "next to" a same colour house
 export const SPAWN_NEAR_ANY = 7;
+export const HOUSE_MIN_FROM_WORK = 6;   // a new house prefers to be at least this far from its colour's workplaces
+export const WORK_FROM_HOUSES = [5, 12]; // a new workplace prefers this average distance to its colour's houses
 
 // score
 export const COMMUTE_EMA = 20;

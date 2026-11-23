@@ -258,20 +258,22 @@ function spawnHouse(game, colour) {
     if (!zs.length) continue;
     const { spots, doorSet, comps, mine } = collectHouseSpots(game, rt, colour, zs);
     if (!spots.length) continue;
+    // Mixed town, not colour zones (Ethan, 2026-11-22): a new house goes near
+    // the town but preferably away from its own colour's workplaces, so trips
+    // cross other colours' streets.
     const classes = [[], [], []];
     const allB = [...game.houses, ...game.works];
+    const myWorks = mine.filter(isWork);
     for (const [x, y] of spots) {
-      let dMine = Infinity;
-      for (const b of mine) {
-        const c = isWork(b) ? [b.x + 1, b.y + 1] : [b.x + 0.5, b.y + 0.5];
-        dMine = Math.min(dMine, Math.hypot(c[0] - x - 0.5, c[1] - y - 0.5));
-      }
+      let dWork = Infinity;
+      for (const b of myWorks) dWork = Math.min(dWork, Math.hypot(b.x + 1 - x - 0.5, b.y + 1 - y - 0.5));
       let dAny = Infinity;
       for (const b of allB) {
         const c = isWork(b) ? [b.x + 1, b.y + 1] : [b.x + 0.5, b.y + 0.5];
         dAny = Math.min(dAny, Math.hypot(c[0] - x - 0.5, c[1] - y - 0.5));
       }
-      const cls = dMine <= T.SPAWN_NEAR_HOUSE + 0.7 ? 0 : dAny <= T.SPAWN_NEAR_ANY ? 1 : 2;
+      const near = dAny <= T.SPAWN_NEAR_ANY;
+      const cls = near && dWork >= T.HOUSE_MIN_FROM_WORK ? 0 : near ? 1 : 2;
       classes[cls].push([x, y]);
     }
     for (const list of classes) {
@@ -317,7 +319,7 @@ function spawnWork(game, colour, nearHouse) {
       let sum = 0;
       for (const h of housesC) sum += Math.hypot(h.x + 0.5 - x - 1, h.y + 0.5 - y - 1);
       const avg = housesC.length ? sum / housesC.length : 6;
-      classes[avg >= 3.5 && avg <= 10 ? 0 : 1].push([x, y]);
+      classes[avg >= T.WORK_FROM_HOUSES[0] && avg <= T.WORK_FROM_HOUSES[1] ? 0 : 1].push([x, y]);
     }
     for (const list of classes) {
       if (!list.length) continue;
