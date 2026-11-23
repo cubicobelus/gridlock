@@ -21,9 +21,10 @@ export function createHud(root, h) {
     <div class="stat"><span class="lbl">Score</span><span class="val" id="score">0</span></div>
   </div>
   <div class="panel tray hidden" id="tray"></div>
-  <div class="tip hidden" id="tip"></div>`);
+  <div class="tip hidden" id="tip"></div>
+  <div class="info hidden" id="info"></div>`);
   const $ = id => root.querySelector('#' + id);
-  const tl = $('tl'), tr = $('tr'), tray = $('tray'), tipEl = $('tip');
+  const tl = $('tl'), tr = $('tr'), tray = $('tray'), tipEl = $('tip'), infoEl = $('info');
   const cache = {};
   const set = (k, el, v, fn) => { if (cache[k] !== v) { cache[k] = v; fn ? fn(el, v) : (el.textContent = v); } };
   tl.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => h.speed(+b.dataset.s)));
@@ -42,7 +43,7 @@ export function createHud(root, h) {
   }
 
   return {
-    show(on) { for (const e of [tl, tr, tray]) e.classList.toggle('hidden', !on); if (!on) tipEl.classList.add('hidden'); },
+    show(on) { for (const e of [tl, tr, tray]) e.classList.toggle('hidden', !on); if (!on) { tipEl.classList.add('hidden'); infoEl.classList.add('hidden'); } },
     hideTray(on) { tray.classList.toggle('hidden', on); },
     resetTools() { seen = new Set(['road']); shown = []; tray.innerHTML = ''; for (const k in cache) delete cache[k]; },
     update(game, s) {
@@ -59,6 +60,15 @@ export function createHud(root, h) {
         set('n' + t2, btn, n, (e, v) => { e.querySelector('.n').textContent = v; e.classList.toggle('empty', v <= 0); });
       }
       set('tool', tray, s.tool, (e, v) => e.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === v)));
+    },
+    // card for the workplace under the mouse; html is built from numbers only
+    info(html, x, y) {
+      if (!html) { if (cache.info !== null) { cache.info = null; infoEl.classList.add('hidden'); } return; }
+      if (cache.info !== html) { cache.info = html; infoEl.innerHTML = html; }
+      infoEl.classList.remove('hidden');
+      const w = infoEl.offsetWidth || 200, h = infoEl.offsetHeight || 80;
+      infoEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px';
+      infoEl.style.top = Math.max(8, Math.min(innerHeight - h - 24, y)) + 'px';
     },
     tip(text, x, y) {
       if (!text) { tipEl.classList.add('hidden'); return; }

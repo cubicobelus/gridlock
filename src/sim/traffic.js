@@ -3,6 +3,7 @@ import * as T from '../tuning.js';
 import { RT, tkey, doorTile } from './world.js';
 import { buildGraph, conflicts, moveFactor, movePoint, angleIdx } from './roads.js';
 import { findRoute } from './path.js';
+import { noteWait } from './insight.js';
 import { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } from './demand.js';
 
 const R = T.STOP_D;
@@ -379,6 +380,7 @@ function recordWait(game, c, e) {
   const old = game.edgeWait[e.id] || 0;
   const v = Math.round((old * 0.85 + Math.max(0, dur) * 0.15) * 1000) / 1000;
   if (v < 0.02) delete game.edgeWait[e.id]; else game.edgeWait[e.id] = v;
+  noteWait(game, c, e, dur);
 }
 
 function setPose(rt, c, e, nxt) {

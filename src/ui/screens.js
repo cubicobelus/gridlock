@@ -90,6 +90,7 @@ export function createScreens(root, cb) {
     over.innerHTML = `<div class="box"><div class="big">${info.days}<small>${info.days === 1 ? 'day' : 'days'}</small></div>
       <div class="sc">Score ${fmtNum(info.score)}</div>
       <div class="why">${info.best ? 'New best. ' : ''}${esc(info.why)}</div>
+      ${info.cause ? `<div class="cause">${esc(info.cause)}</div>` : ''}
       <div class="row"><button class="btn main" data-a="retry">Retry</button><button class="btn" data-a="maps">Maps</button></div></div>`;
     btn(over, '[data-a]', b => (b.dataset.a === 'retry' ? cb.retry() : cb.backToMaps()));
     show(over, true);

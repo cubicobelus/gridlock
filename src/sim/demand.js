@@ -2,6 +2,7 @@
 import * as T from '../tuning.js';
 import { RT, tkey, doorTile } from './world.js';
 import { findRoute } from './path.js';
+import { noteTrip } from './insight.js';
 
 export function houseDoorKey(game, hid) {
   const h = RT(game).byId.get(hid);
@@ -166,6 +167,7 @@ export function onArrive(game, c) {
     game.trips++;
     w.trips++;
     game.score += Math.min(1, c.ideal / dur);
+    noteTrip(game, c, dur);
     game.tripSum = (game.tripSum || 0) + dur;
     const n = Math.min(game.trips, T.COMMUTE_EMA);
     game.avgCommute = game.avgCommute + (dur - game.avgCommute) / n;

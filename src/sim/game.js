@@ -7,6 +7,7 @@ import {
 import { rebuildAdj, runAction } from './roads.js';
 import { refreshGraph, trafficStep } from './traffic.js';
 import { demandStep } from './demand.js';
+import * as insight from './insight.js';
 import { openOffer, checkPick, applyPick } from './cards.js';
 
 export const STEP_MS = T.STEP_MS;
@@ -136,3 +137,8 @@ export function load(text) {
   initRuntime(game);
   return game;
 }
+
+// player-facing traffic insight (read-only, runtime only)
+export const jams = (game) => insight.jams(game);
+export const workInfo = (game, wid) => insight.workInfo(game, wid);
+export const lossReason = (game, wid) => insight.lossReason(game, wid);

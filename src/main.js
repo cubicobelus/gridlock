@@ -84,7 +84,15 @@ function handleOver(g, now) {
   const w = g.works.find(x => x.id === g.over.workId);
   if (w) cam.animateTo((w.x + 1) * T, (w.y + 1) * T, Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1400, 0.5, 0.3);
   const why = w ? `The ${COLOUR_NAMES[w.colour] ? COLOUR_NAMES[w.colour].toLowerCase() : ''} workplace filled up.` : 'A workplace filled up.';
-  run.overInfo = { days: g.over.day, score: g.over.score, why, best: newBest };
+  const cause = sim.lossReason(g, g.over.workId);
+  run.spot = cause.spot;
+  if (cause.spot && w) {
+    // frame both the workplace and the spot to look at
+    const sx = (cause.spot[0] + .5) * T, sy = (cause.spot[1] + .5) * T, wx = (w.x + 1) * T, wy = (w.y + 1) * T;
+    const span = Math.max(Math.abs(sx - wx) / (innerWidth * .6), Math.abs(sy - wy) / (innerHeight * .5), 1e-3);
+    cam.animateTo((sx + wx) / 2, (sy + wy) / 2, Math.min(Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1 / span), 1400, 0.5, 0.3);
+  }
+  run.overInfo = { days: g.over.day, score: g.over.score, why, cause: cause.text, best: newBest };
   run.overAt = now + 1500;
 }
 
@@ -130,6 +138,27 @@ function tick(dt, now) {
   audio.hum(g.cars.length, !g.over && g.started && !modal);
 }
 
+// Pointing at a workplace shows where its commuters come from and how their trips go.
+function hoverWork(g) {
+  const none = () => { hud.info(null); return null; };
+  if (g.over) { hud.info(null); return sim.workInfo(g, g.over.workId); } // after a loss: show the lost workplace's trips
+  if (input.drawing || screens.anyModal() || !input.hasMouse) return none();
+  const [mx, my] = input.mouse, [tx, ty] = cam.tileAt(mx, my);
+  const w = g.works.find(o => tx >= o.x && tx <= o.x + 1 && ty >= o.y && ty <= o.y + 1);
+  if (!w) return none();
+  const fo = sim.workInfo(g, w.id);
+  if (!fo) return none();
+  const name = COLOUR_NAMES[fo.colour] || '';
+  const lines = [`<b>${name} workplace</b>`, `${fo.waiting} trip${fo.waiting === 1 ? '' : 's'} waiting · ${fo.trips} done`];
+  if (fo.avg != null) {
+    const r = fo.avg / Math.max(0.5, fo.ideal);
+    lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
+  }
+  if (fo.unconnected) lines.push(`<span class="bad">${fo.unconnected} house${fo.unconnected === 1 ? ' has' : 's have'} no road here</span>`);
+  hud.info(lines.join('<br>'), mx, my);
+  return fo;
+}
+
 function frame(now) {
   const dt = Math.min(100, now - last); last = now;
   cam.update(dt);
@@ -137,8 +166,10 @@ function frame(now) {
     tick(dt, now);
     hud.update(run.game, { speed: run.speed, tool: input.tool });
     const g = run.game;
+    const focus = hoverWork(g);
     renderer.draw({
       game: g, cam, now, alpha: run.alpha, preview: input.preview, drawing: input.drawing, mouse: input.mouse,
+      jams: g.started ? sim.jams(g) : null, focus, spot: g.over ? run.spot : null,
       tutorial: run.tutorial && g.houses.length && g.works.length ? { from: doorTile(g.houses[0], false), to: doorTile(g.works[0], true) } : null,
     });
   } else renderer.draw({ game: null, cam, now, alpha: 1 });

@@ -432,6 +432,52 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  // ---------- insight: jams, workplace focus, loss spot ----------
+  // Lanes where cars lose time glow amber, then red (notes/art.md, Insight).
+  function drawJams(jams, layer) {
+    if (!jams || !jams.length) return;
+    ctx.save(); ctx.lineCap = 'round';
+    for (const { e, level } of jams) {
+      if ((e.layer === 'highway') !== (layer === 'highway')) continue;
+      const off = e.layer === 'highway' ? HLANE : RW * .24, trim = Math.min(.25, e.len * .2);
+      const ax = (e.fx + .5 + e.dx * trim) * T - e.dy * off, ay = (e.fy + .5 + e.dy * trim) * T + e.dx * off;
+      const bx = (e.fx + .5 + e.dx * (e.len - trim)) * T - e.dy * off, by = (e.fy + .5 + e.dy * (e.len - trim)) * T + e.dx * off;
+      const g = Math.round(184 - 94 * level), b = Math.round(77 + level);
+      ctx.strokeStyle = `rgba(255,${g},${b},${(.28 + .42 * level).toFixed(2)})`;
+      ctx.lineWidth = RW * (.42 + .12 * level);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Pointing at a workplace: a line to each of its houses, coloured by how its last trip went.
+  function drawFocus(fo, now) {
+    if (!fo) return;
+    const wx = (fo.x + 1) * T, wy = (fo.y + 1) * T, c = COL[fo.colour] || '#ccc';
+    ctx.save(); ctx.lineCap = 'round';
+    for (const h of fo.houses) {
+      const hx = (h.x + .5) * T, hy = (h.y + .5) * T;
+      const col = !h.ok ? C.muted : h.ratio == null ? C.text : h.ratio < 1.6 ? C.go : h.ratio < 2.6 ? C.warm : C.danger;
+      ctx.strokeStyle = col; ctx.globalAlpha = h.ok ? .55 : .35; ctx.lineWidth = 1.5;
+      ctx.setLineDash(h.ok ? [] : [4, 6]);
+      ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = .9; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(hx, hy, T * .55, 0, TAU); ctx.stroke();
+      if (!h.ok) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
+    }
+    ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
+    ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
+    ctx.restore();
+  }
+  // Where the run was lost: a slow red pulse.
+  function drawSpot(spot, now) {
+    if (!spot) return;
+    const x = (spot[0] + .5) * T, y = (spot[1] + .5) * T, k = (now % 1400) / 1400;
+    ctx.save(); ctx.strokeStyle = C.danger; ctx.shadowColor = C.danger; ctx.shadowBlur = 12;
+    ctx.globalAlpha = 1 - k; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, T * (.6 + 1.2 * k), 0, TAU); ctx.stroke();
+    ctx.globalAlpha = .9; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, T * .7, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+
   // ---------- frame ----------
   function draw(f) {
     const { game, cam, now, alpha } = f;
@@ -445,12 +491,16 @@ export function createRenderer(canvas) {
     drawTerrain(game, x0, y0, x1, y1, z, now);
     drawBuildGrid(game, x0, y0, x1, y1, f, now);
     drawRoadLayer(game, now);
+    drawJams(f.jams, 'surface');
+    drawFocus(f.focus, now);
     drawCars(game, ['surface', 'tunnel'], alpha, now);
     drawGhosts(now);
     drawHouses(game, now); drawWorks(game, now);
     drawHighways(game);
+    drawJams(f.jams, 'highway');
     drawCars(game, ['highway'], alpha, now);
     drawRingsAndLabels(game, now, z);
+    drawSpot(f.spot, now);
     drawPreview(f.preview);
     drawTutorial(f.tutorial, now);
     // vignette

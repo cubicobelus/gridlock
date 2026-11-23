@@ -89,6 +89,10 @@ button{font:inherit;color:inherit}
 .over .big small{font-size:18px;color:var(--muted);font-weight:400;margin-left:6px}
 .over .sc{font-size:20px;font-variant-numeric:tabular-nums}
 .over .why{color:var(--muted);font-size:14px;margin-bottom:8px}
+.over .cause{color:var(--text);font-size:14px;line-height:1.45;max-width:340px;margin:0 auto 14px}
+.info{position:fixed;pointer-events:none;background:rgba(16,21,38,.94);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.5;color:var(--muted);transform:translate(16px,16px);white-space:nowrap;z-index:5}
+.info b{color:var(--text);font-weight:600}
+.info .bad{color:#ff8a7e}
 .over .row{width:100%}
 .overlay.over{justify-content:flex-end;padding-bottom:28px}
 @media (max-width:760px){
@@ -753,6 +757,52 @@ const $m3 = (() => {
       ctx.restore();
     }
 
+    // ---------- insight: jams, workplace focus, loss spot ----------
+    // Lanes where cars lose time glow amber, then red (notes/art.md, Insight).
+    function drawJams(jams, layer) {
+      if (!jams || !jams.length) return;
+      ctx.save(); ctx.lineCap = 'round';
+      for (const { e, level } of jams) {
+        if ((e.layer === 'highway') !== (layer === 'highway')) continue;
+        const off = e.layer === 'highway' ? HLANE : RW * .24, trim = Math.min(.25, e.len * .2);
+        const ax = (e.fx + .5 + e.dx * trim) * T - e.dy * off, ay = (e.fy + .5 + e.dy * trim) * T + e.dx * off;
+        const bx = (e.fx + .5 + e.dx * (e.len - trim)) * T - e.dy * off, by = (e.fy + .5 + e.dy * (e.len - trim)) * T + e.dx * off;
+        const g = Math.round(184 - 94 * level), b = Math.round(77 + level);
+        ctx.strokeStyle = `rgba(255,${g},${b},${(.28 + .42 * level).toFixed(2)})`;
+        ctx.lineWidth = RW * (.42 + .12 * level);
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Pointing at a workplace: a line to each of its houses, coloured by how its last trip went.
+    function drawFocus(fo, now) {
+      if (!fo) return;
+      const wx = (fo.x + 1) * T, wy = (fo.y + 1) * T, c = COL[fo.colour] || '#ccc';
+      ctx.save(); ctx.lineCap = 'round';
+      for (const h of fo.houses) {
+        const hx = (h.x + .5) * T, hy = (h.y + .5) * T;
+        const col = !h.ok ? C.muted : h.ratio == null ? C.text : h.ratio < 1.6 ? C.go : h.ratio < 2.6 ? C.warm : C.danger;
+        ctx.strokeStyle = col; ctx.globalAlpha = h.ok ? .55 : .35; ctx.lineWidth = 1.5;
+        ctx.setLineDash(h.ok ? [] : [4, 6]);
+        ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(hx, hy); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = .9; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(hx, hy, T * .55, 0, TAU); ctx.stroke();
+        if (!h.ok) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
+      }
+      ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
+      ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
+      ctx.restore();
+    }
+    // Where the run was lost: a slow red pulse.
+    function drawSpot(spot, now) {
+      if (!spot) return;
+      const x = (spot[0] + .5) * T, y = (spot[1] + .5) * T, k = (now % 1400) / 1400;
+      ctx.save(); ctx.strokeStyle = C.danger; ctx.shadowColor = C.danger; ctx.shadowBlur = 12;
+      ctx.globalAlpha = 1 - k; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, T * (.6 + 1.2 * k), 0, TAU); ctx.stroke();
+      ctx.globalAlpha = .9; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, T * .7, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+
     // ---------- frame ----------
     function draw(f) {
       const { game, cam, now, alpha } = f;
@@ -766,12 +816,16 @@ const $m3 = (() => {
       drawTerrain(game, x0, y0, x1, y1, z, now);
       drawBuildGrid(game, x0, y0, x1, y1, f, now);
       drawRoadLayer(game, now);
+      drawJams(f.jams, 'surface');
+      drawFocus(f.focus, now);
       drawCars(game, ['surface', 'tunnel'], alpha, now);
       drawGhosts(now);
       drawHouses(game, now); drawWorks(game, now);
       drawHighways(game);
+      drawJams(f.jams, 'highway');
       drawCars(game, ['highway'], alpha, now);
       drawRingsAndLabels(game, now, z);
+      drawSpot(f.spot, now);
       drawPreview(f.preview);
       drawTutorial(f.tutorial, now);
       // vignette
@@ -1045,6 +1099,7 @@ const $m4 = (() => {
       // true while a build stroke (road, bridge, tunnel, highway) is held down
       get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line'); },
       get mouse() { return S.mouse; },
+      get hasMouse() { return S.hasMouse; },
       clearHistory() { S.history.length = 0; S.stroke = null; S.preview = null; },
       undo,
       refreshPreview() { const g = getGame(); if (g && S.hasMouse && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(S.mouse[0], S.mouse[1]), S.mouse[0], S.mouse[1]); },
@@ -1186,9 +1241,10 @@ const $m7 = (() => {
       <div class="stat"><span class="lbl">Score</span><span class="val" id="score">0</span></div>
     </div>
     <div class="panel tray hidden" id="tray"></div>
-    <div class="tip hidden" id="tip"></div>`);
+    <div class="tip hidden" id="tip"></div>
+    <div class="info hidden" id="info"></div>`);
     const $ = id => root.querySelector('#' + id);
-    const tl = $('tl'), tr = $('tr'), tray = $('tray'), tipEl = $('tip');
+    const tl = $('tl'), tr = $('tr'), tray = $('tray'), tipEl = $('tip'), infoEl = $('info');
     const cache = {};
     const set = (k, el, v, fn) => { if (cache[k] !== v) { cache[k] = v; fn ? fn(el, v) : (el.textContent = v); } };
     tl.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => h.speed(+b.dataset.s)));
@@ -1207,7 +1263,7 @@ const $m7 = (() => {
     }
 
     return {
-      show(on) { for (const e of [tl, tr, tray]) e.classList.toggle('hidden', !on); if (!on) tipEl.classList.add('hidden'); },
+      show(on) { for (const e of [tl, tr, tray]) e.classList.toggle('hidden', !on); if (!on) { tipEl.classList.add('hidden'); infoEl.classList.add('hidden'); } },
       hideTray(on) { tray.classList.toggle('hidden', on); },
       resetTools() { seen = new Set(['road']); shown = []; tray.innerHTML = ''; for (const k in cache) delete cache[k]; },
       update(game, s) {
@@ -1224,6 +1280,15 @@ const $m7 = (() => {
           set('n' + t2, btn, n, (e, v) => { e.querySelector('.n').textContent = v; e.classList.toggle('empty', v <= 0); });
         }
         set('tool', tray, s.tool, (e, v) => e.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === v)));
+      },
+      // card for the workplace under the mouse; html is built from numbers only
+      info(html, x, y) {
+        if (!html) { if (cache.info !== null) { cache.info = null; infoEl.classList.add('hidden'); } return; }
+        if (cache.info !== html) { cache.info = html; infoEl.innerHTML = html; }
+        infoEl.classList.remove('hidden');
+        const w = infoEl.offsetWidth || 200, h = infoEl.offsetHeight || 80;
+        infoEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px';
+        infoEl.style.top = Math.max(8, Math.min(innerHeight - h - 24, y)) + 'px';
       },
       tip(text, x, y) {
         if (!text) { tipEl.classList.add('hidden'); return; }
@@ -1330,6 +1395,7 @@ const $m8 = (() => {
       over.innerHTML = `<div class="box"><div class="big">${info.days}<small>${info.days === 1 ? 'day' : 'days'}</small></div>
         <div class="sc">Score ${fmtNum(info.score)}</div>
         <div class="why">${info.best ? 'New best. ' : ''}${esc(info.why)}</div>
+        ${info.cause ? `<div class="cause">${esc(info.cause)}</div>` : ''}
         <div class="row"><button class="btn main" data-a="retry">Retry</button><button class="btn" data-a="maps">Maps</button></div></div>`;
       btn(over, '[data-a]', b => (b.dataset.a === 'retry' ? cb.retry() : cb.backToMaps()));
       show(over, true);
@@ -2528,12 +2594,167 @@ const $m13 = (() => {
   return { transitionOK, edgeCost, findRoute };
 })();
 
-// ---- src/sim/demand.js ----
+// ---- src/sim/insight.js ----
 const $m14 = (() => {
+  // Read-only traffic insight for the player: where cars lose time, how each
+  // workplace's trips are going, and why a run ended. Kept in runtime data only
+  // (never saved, never read by the sim), so it cannot change how a run plays.
+  const T = $m2;
+  const { RT, tkey, doorTile } = $m11;
+
+  const FADE_S = 20;        // a jam shown on the map fades this long after cars stop waiting there
+  const BLAME_S = 60;       // waiting counted against a workplace fades over about a minute
+  const JAM_FROM_S = 1;     // excess seconds on one lane before it shows at all
+  const JAM_FULL_S = 6;     // excess seconds for full red
+
+  function store(game) {
+    const rt = RT(game);
+    if (!rt.insight) rt.insight = { jam: new Map(), blame: new Map(), trips: new Map(), house: new Map() };
+    return rt.insight;
+  }
+
+  // a car left lane e after waiting dur seconds more than a free run would take
+  function noteWait(game, c, e, dur) {
+    if (!(dur > 0.05)) return;
+    const s = store(game), step = game.time.step;
+    const j = s.jam.get(e.id);
+    if (j) { j.v = j.v * 0.8 + dur * 0.2; j.at = step; } else s.jam.set(e.id, { v: dur, at: step });
+    if (c.wid == null) return;
+    let m = s.blame.get(c.wid);
+    if (!m) { m = new Map(); s.blame.set(c.wid, m); }
+    const b = m.get(e.id);
+    if (b) { b.v = b.v * Math.exp(-(step - b.at) * T.DT / BLAME_S) + dur; b.at = step; } else m.set(e.id, { v: dur, at: step });
+  }
+
+  // a commuter reached work after dur seconds; ideal is the very good trip time
+  function noteTrip(game, c, dur) {
+    const s = store(game);
+    s.house.set(c.hid, { dur, ideal: c.ideal, wid: c.wid });
+    const t = s.trips.get(c.wid);
+    if (!t) s.trips.set(c.wid, { n: 1, dur, ideal: c.ideal });
+    else { const k = Math.min(t.n + 1, 10); t.n++; t.dur += (dur - t.dur) / k; t.ideal += (c.ideal - t.ideal) / k; }
+  }
+
+  function liveWaits(game) {
+    // cars still on a lane: how far behind a free run they are right now
+    const rt = RT(game), g = rt.graph, step = game.time.step, out = [];
+    if (!g) return out;
+    for (const c of game.cars) {
+      if (c.gh || c.et == null) continue;
+      const e = g.edges.get(c.e);
+      if (!e) continue;
+      const late = (step - c.et) * T.DT - c.s / e.vmax;
+      if (late > JAM_FROM_S) out.push([e, late, c]);
+    }
+    return out;
+  }
+
+  // Lanes where cars lose time, for the map: [{ e, level 0..1 }]
+  function jams(game) {
+    const s = store(game), rt = RT(game), g = rt.graph, step = game.time.step;
+    if (!g) return [];
+    const worst = new Map();
+    for (const [id, j] of s.jam) {
+      const age = (step - j.at) * T.DT;
+      if (age > FADE_S * 3) { s.jam.delete(id); continue; }
+      const v = j.v * Math.max(0, 1 - age / FADE_S);
+      if (v > JAM_FROM_S) worst.set(id, v);
+    }
+    for (const [e, late] of liveWaits(game)) if (late > (worst.get(e.id) || 0)) worst.set(e.id, late);
+    const out = [];
+    for (const [id, v] of worst) {
+      const e = g.edges.get(id);
+      if (e) out.push({ e, level: Math.min(1, (v - JAM_FROM_S) / (JAM_FULL_S - JAM_FROM_S)) });
+    }
+    return out;
+  }
+
+  function connectedHouses(game, w) {
+    const rt = RT(game), g = rt.graph;
+    const hs = rt.housesByColour.get(w.colour) || [];
+    const wk = tkey(...doorTile(w));
+    const wc = g && g.nodes.has(wk) ? g.comp.get(wk) : null;
+    return hs.map(h => {
+      const hk = tkey(...doorTile(h));
+      return { h, ok: wc != null && g.nodes.has(hk) && g.comp.get(hk) === wc };
+    });
+  }
+
+  // What the player sees when pointing at a workplace.
+  function workInfo(game, wid) {
+    const rt = RT(game), w = rt.byId.get(wid);
+    if (!w || !game.works.includes(w)) return null;
+    const s = store(game), t = s.trips.get(w.id) || null;
+    const houses = connectedHouses(game, w).map(({ h, ok }) => {
+      const ht = s.house.get(h.id);
+      const ratio = ht && ht.wid === w.id ? ht.dur / Math.max(0.5, ht.ideal) : null;
+      return { x: h.x, y: h.y, ok, ratio };
+    });
+    return {
+      id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), trips: w.trips,
+      avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
+      unconnected: houses.filter(h => !h.ok).length,
+    };
+  }
+
+  // Why the run ended, in words, and the spot to look at.
+  function lossReason(game, wid) {
+    const rt = RT(game), w = rt.byId.get(wid);
+    if (!w) return { text: '', spot: null };
+    const s = store(game), step = game.time.step;
+    const hs = connectedHouses(game, w);
+    const off = hs.filter(x => !x.ok);
+    if (hs.length && off.length / hs.length >= 0.25) {
+      const [wx, wy] = doorTile(w);
+      let best = null, bd = Infinity;
+      for (const { h } of off) { const d = Math.hypot(h.x - wx, h.y - wy); if (d < bd) { bd = d; best = h; } }
+      return {
+        kind: 'unconnected',
+        text: off.length === hs.length
+          ? `No road joined it to any of its ${hs.length} houses, so no trips could start.`
+          : `${off.length} of its ${hs.length} houses had no road to it, so their trips never started.`,
+        spot: best ? [best.x, best.y] : null,
+      };
+    }
+    // where its commuters lost the most time lately (finished waits plus cars still stuck)
+    const g = rt.graph, blame = new Map();
+    for (const [id, b] of s.blame.get(w.id) || []) blame.set(id, b.v * Math.exp(-(step - b.at) * T.DT / BLAME_S));
+    for (const [e, late, c] of liveWaits(game)) if (c.wid === w.id) blame.set(e.id, (blame.get(e.id) || 0) + late);
+    let worst = null, wv = 0, total = 0;
+    for (const [id, v] of blame) { total += v; if (v > wv) { wv = v; worst = id; } }
+    const e = worst && g ? g.edges.get(worst) : null;
+    if (e && wv >= 10) {
+      const n = g.nodes.get(e.to);
+      return {
+        kind: 'jam',
+        text: `Its commuters lost about ${Math.round(wv)} s waiting in a jam here in the last minute${total > wv * 1.5 ? ', and more at other crossings' : ''}.`,
+        spot: n ? [n.x, n.y] : [e.fx, e.fy],
+      };
+    }
+    const t = s.trips.get(w.id);
+    if (t && t.dur > t.ideal * 1.5) {
+      return {
+        kind: 'slow',
+        text: `Its trips took ${Math.round(t.dur)} s on average, ${(t.dur / t.ideal).toFixed(1)}x a good route. Shorter, straighter roads would get them there faster.`,
+        spot: null,
+      };
+    }
+    return {
+      kind: 'busy',
+      text: `More trips were asked for than its roads could carry: ${Math.max(0, w.demand | 0)} were waiting. A second route or a faster road would help.`,
+      spot: null,
+    };
+  }
+  return { noteWait, noteTrip, jams, workInfo, lossReason };
+})();
+
+// ---- src/sim/demand.js ----
+const $m15 = (() => {
   // Workplace demand, rings, trips, houses and their cars, score.
   const T = $m2;
   const { RT, tkey, doorTile } = $m11;
   const { findRoute } = $m13;
+  const { noteTrip } = $m14;
 
   function houseDoorKey(game, hid) {
     const h = RT(game).byId.get(hid);
@@ -2698,6 +2919,7 @@ const $m14 = (() => {
       game.trips++;
       w.trips++;
       game.score += Math.min(1, c.ideal / dur);
+      noteTrip(game, c, dur);
       game.tripSum = (game.tripSum || 0) + dur;
       const n = Math.min(game.trips, T.COMMUTE_EMA);
       game.avgCommute = game.avgCommute + (dur - game.avgCommute) / n;
@@ -2712,13 +2934,14 @@ const $m14 = (() => {
 })();
 
 // ---- src/sim/traffic.js ----
-const $m15 = (() => {
+const $m16 = (() => {
   // Cars, following, crossings, reservations, lights, roundabouts, gridlock check.
   const T = $m2;
   const { RT, tkey, doorTile } = $m11;
   const { buildGraph, conflicts, moveFactor, movePoint, angleIdx } = $m12;
   const { findRoute } = $m13;
-  const { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } = $m14;
+  const { noteWait } = $m14;
+  const { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } = $m15;
 
   const R = T.STOP_D;
   // per-lane stop line and release distance (longer at merges, see markMerges)
@@ -3094,6 +3317,7 @@ const $m15 = (() => {
     const old = game.edgeWait[e.id] || 0;
     const v = Math.round((old * 0.85 + Math.max(0, dur) * 0.15) * 1000) / 1000;
     if (v < 0.02) delete game.edgeWait[e.id]; else game.edgeWait[e.id] = v;
+    noteWait(game, c, e, dur);
   }
 
   function setPose(rt, c, e, nxt) {
@@ -3372,7 +3596,7 @@ const $m15 = (() => {
 })();
 
 // ---- src/sim/cards.js ----
-const $m16 = (() => {
+const $m17 = (() => {
   // Offers, pools, triggers and downsides.
   const T = $m2;
   const { rnd, rint, shuffle } = $m10;
@@ -3478,15 +3702,16 @@ const $m16 = (() => {
 })();
 
 // ---- src/sim/game.js ----
-const $m17 = (() => {
+const $m18 = (() => {
   // One step of the whole sim; actions; serialise / load. No DOM, deterministic.
   const T = $m2;
   const { makeRng } = $m10;
   const { RT, setRT, makeRT, rebuildIndex, addBuilding, computeReach, spawnDay, fireTriggers } = $m11;
   const { rebuildAdj, runAction } = $m12;
-  const { refreshGraph, trafficStep } = $m15;
-  const { demandStep } = $m14;
-  const { openOffer, checkPick, applyPick } = $m16;
+  const { refreshGraph, trafficStep } = $m16;
+  const { demandStep } = $m15;
+  const insight = $m14;
+  const { openOffer, checkPick, applyPick } = $m17;
 
   const STEP_MS = T.STEP_MS;
 
@@ -3615,7 +3840,12 @@ const $m17 = (() => {
     initRuntime(game);
     return game;
   }
-  return { STEP_MS, createGame, step, canAct, act, drainEvents, serialize, load };
+
+  // player-facing traffic insight (read-only, runtime only)
+  const jams = (game) => insight.jams(game);
+  const workInfo = (game, wid) => insight.workInfo(game, wid);
+  const lossReason = (game, wid) => insight.lossReason(game, wid);
+  return { STEP_MS, createGame, step, canAct, act, drainEvents, serialize, load, jams, workInfo, lossReason };
 })();
 
 // ---- src/main.js ----
@@ -3628,7 +3858,7 @@ const $m17 = (() => {
   const { createHud } = $m7;
   const { createScreens } = $m8;
   const { loadProgress, saveProgress, loadResume, saveResume, clearResume } = $m9;
-  const sim = $m17;
+  const sim = $m18;
 
   const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
@@ -3706,7 +3936,15 @@ const $m17 = (() => {
     const w = g.works.find(x => x.id === g.over.workId);
     if (w) cam.animateTo((w.x + 1) * T, (w.y + 1) * T, Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1400, 0.5, 0.3);
     const why = w ? `The ${COLOUR_NAMES[w.colour] ? COLOUR_NAMES[w.colour].toLowerCase() : ''} workplace filled up.` : 'A workplace filled up.';
-    run.overInfo = { days: g.over.day, score: g.over.score, why, best: newBest };
+    const cause = sim.lossReason(g, g.over.workId);
+    run.spot = cause.spot;
+    if (cause.spot && w) {
+      // frame both the workplace and the spot to look at
+      const sx = (cause.spot[0] + .5) * T, sy = (cause.spot[1] + .5) * T, wx = (w.x + 1) * T, wy = (w.y + 1) * T;
+      const span = Math.max(Math.abs(sx - wx) / (innerWidth * .6), Math.abs(sy - wy) / (innerHeight * .5), 1e-3);
+      cam.animateTo((sx + wx) / 2, (sy + wy) / 2, Math.min(Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1 / span), 1400, 0.5, 0.3);
+    }
+    run.overInfo = { days: g.over.day, score: g.over.score, why, cause: cause.text, best: newBest };
     run.overAt = now + 1500;
   }
 
@@ -3752,6 +3990,27 @@ const $m17 = (() => {
     audio.hum(g.cars.length, !g.over && g.started && !modal);
   }
 
+  // Pointing at a workplace shows where its commuters come from and how their trips go.
+  function hoverWork(g) {
+    const none = () => { hud.info(null); return null; };
+    if (g.over) { hud.info(null); return sim.workInfo(g, g.over.workId); } // after a loss: show the lost workplace's trips
+    if (input.drawing || screens.anyModal() || !input.hasMouse) return none();
+    const [mx, my] = input.mouse, [tx, ty] = cam.tileAt(mx, my);
+    const w = g.works.find(o => tx >= o.x && tx <= o.x + 1 && ty >= o.y && ty <= o.y + 1);
+    if (!w) return none();
+    const fo = sim.workInfo(g, w.id);
+    if (!fo) return none();
+    const name = COLOUR_NAMES[fo.colour] || '';
+    const lines = [`<b>${name} workplace</b>`, `${fo.waiting} trip${fo.waiting === 1 ? '' : 's'} waiting · ${fo.trips} done`];
+    if (fo.avg != null) {
+      const r = fo.avg / Math.max(0.5, fo.ideal);
+      lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
+    }
+    if (fo.unconnected) lines.push(`<span class="bad">${fo.unconnected} house${fo.unconnected === 1 ? ' has' : 's have'} no road here</span>`);
+    hud.info(lines.join('<br>'), mx, my);
+    return fo;
+  }
+
   function frame(now) {
     const dt = Math.min(100, now - last); last = now;
     cam.update(dt);
@@ -3759,8 +4018,10 @@ const $m17 = (() => {
       tick(dt, now);
       hud.update(run.game, { speed: run.speed, tool: input.tool });
       const g = run.game;
+      const focus = hoverWork(g);
       renderer.draw({
         game: g, cam, now, alpha: run.alpha, preview: input.preview, drawing: input.drawing, mouse: input.mouse,
+        jams: g.started ? sim.jams(g) : null, focus, spot: g.over ? run.spot : null,
         tutorial: run.tutorial && g.houses.length && g.works.length ? { from: doorTile(g.houses[0], false), to: doorTile(g.works[0], true) } : null,
       });
     } else renderer.draw({ game: null, cam, now, alpha: 1 });
