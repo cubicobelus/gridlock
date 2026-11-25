@@ -31,7 +31,7 @@ export const ZONE_R = 0.3;              // half length of a crossing zone along 
 export const LANE_OFFSET = 0.15;
 export const CAR_HALF = 0.12;            // half a car, so a stopped car keeps clear of the crossing
 export const STOP_D = ZONE_R + CAR_HALF; // stop line distance from a node centre
-export const TUNNEL_RAMP = 0.5;
+export const TUNNEL_RAMP = 0.8;     // a car waiting at the tunnel mouth stops clear of the crossing behind it (B-3; 0.5 stopped it inside)
 export const HIGHWAY_RAMP = 1.5;
 export const ROUTE_LOOKAHEAD = 6;       // tiles looked ahead for a car in front
 

@@ -242,7 +242,7 @@ const $m2 = (() => {
   const LANE_OFFSET = 0.15;
   const CAR_HALF = 0.12;            // half a car, so a stopped car keeps clear of the crossing
   const STOP_D = ZONE_R + CAR_HALF; // stop line distance from a node centre
-  const TUNNEL_RAMP = 0.5;
+  const TUNNEL_RAMP = 0.8;     // a car waiting at the tunnel mouth stops clear of the crossing behind it (B-3; 0.5 stopped it inside)
   const HIGHWAY_RAMP = 1.5;
   const ROUTE_LOOKAHEAD = 6;       // tiles looked ahead for a car in front
 
@@ -359,7 +359,8 @@ const $m3 = (() => {
     const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
 
     function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2.5); vw = window.innerWidth; vh = window.innerHeight;
+      // capped at 2: 2.5 drew 56% more pixels for little gain (P-12)
+      dpr = Math.min(window.devicePixelRatio || 1, 2); vw = window.innerWidth; vh = window.innerHeight;
       canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
       canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
       return [vw, vh];
@@ -594,8 +595,12 @@ const $m3 = (() => {
           near = Math.max(0, Math.min(1, (3 - d) / 1.5));
         }
         const deck = .5 - .38 * near;
-        ctx.save(); ctx.globalAlpha = deck * .8; ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 9; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 7;
-        ctx.fillStyle = C.hwy; ctx.lineJoin = 'round'; polyPath(p); ctx.fill(); ctx.restore();
+        // drop shadow: a soft edge from a wide faint stroke instead of a blur,
+        // which over a long deck was a big blur pass every frame (P-12)
+        ctx.save(); ctx.globalAlpha = deck * .8; ctx.lineJoin = 'round';
+        const px = 1 / (dpr * (st.zoom || 1)); // the old shadow was in screen pixels
+        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = 12 * px;
+        polyPath(p, 5 * px, 7 * px); ctx.fill(); ctx.stroke(); ctx.restore();
         ctx.globalAlpha = deck; ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
         ctx.globalAlpha = 1 - .45 * near;
         ctx.strokeStyle = C.rail; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
@@ -659,17 +664,65 @@ const $m3 = (() => {
 
     // ---------- buildings ----------
     const ease = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+    // ---------- buildings ----------
+    // A glow (shadowBlur) costs a blur pass every time it is drawn, and every
+    // house and workplace has two or three. With 150 buildings that was most of
+    // the frame (P-12, 2026-11-25), so a settled building is drawn once into a
+    // picture at the current zoom and reused; only appearing or pulsing ones are
+    // drawn live. Blur is in screen pixels, so the picture matches exactly.
+    const sprites2 = new Map();
+    let spriteScale = 0;
+    function spriteFor(key, size, pad, paint) {
+      // redrawn when the zoom changes by more than 1%; there are only a dozen
+      // or so of these pictures, so even redrawing them every frame of a zoom is cheap
+      const want = dpr * (st.zoom || 1);
+      if (Math.abs(want / (spriteScale || 1) - 1) > 0.001) { sprites2.clear(); spriteScale = want; }
+      const sc = spriteScale;
+      let sp = sprites2.get(key);
+      if (!sp) {
+        const padW = pad / sc + 2, W = size + padW * 2, px = Math.ceil(W * sc);
+        const cv = document.createElement('canvas'); cv.width = cv.height = px;
+        const g = cv.getContext('2d');
+        g.setTransform(px / W, 0, 0, px / W, px / 2, px / 2);
+        paint(g);
+        sp = { cv, W, px }; sprites2.set(key, sp);
+      }
+      return sp;
+    }
+    // Put a picture 1:1 on whole screen pixels, so its edges stay as crisp as
+    // drawing it live (a half-pixel offset would soften every outline).
+    function blit(sp, cx, cy) {
+      const m = ctx.getTransform(), a = m.a;
+      const dx = Math.round(a * cx + m.e - sp.px / 2), dy = Math.round(a * cy + m.f - sp.px / 2);
+      ctx.drawImage(sp.cv, (dx - m.e) / a, (dy - m.f) / a, sp.px / a, sp.px / a);
+    }
+    function paintHouse(g, c, colour, e) {
+      const hs = T * .72 * (.6 + .4 * e);
+      g.fillStyle = C.bg; g.beginPath(); g.roundRect(-hs / 2, -hs / 2, hs, hs, 5); g.fill();
+      g.fillStyle = c + '22'; g.fill();
+      g.shadowColor = c; g.shadowBlur = 10; g.strokeStyle = c; g.lineWidth = 2; g.stroke();
+      g.shadowBlur = 6; glyph(g, MARK[colour], 0, 0, T * .16 * e, c); g.shadowBlur = 0;
+    }
+    function paintWork(g, c, colour, tier, e, pk) {
+      const ws = T * 1.72 * (.6 + .4 * e), gs = T * .3 * (1 + .35 * pk * pk) * e;
+      g.fillStyle = C.bg; g.beginPath(); g.roundRect(-ws / 2, -ws / 2, ws, ws, 9); g.fill();
+      g.fillStyle = c + '1c'; g.fill();
+      g.shadowColor = c; g.shadowBlur = 16; g.strokeStyle = c; g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
+      g.strokeStyle = c + '30'; g.lineWidth = 1; g.beginPath(); g.roundRect(-ws / 2 + 6, -ws / 2 + 6, ws - 12, ws - 12, 5); g.stroke();
+      if (tier === 2) { g.strokeStyle = c + '88'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-ws / 2 - 4, -ws / 2 - 4, ws + 8, ws + 8, 12); g.stroke(); }
+      g.shadowColor = c; g.shadowBlur = 8 + pk * 8; glyph(g, MARK[colour], 0, 0, gs, c); g.shadowBlur = 0;
+    }
     function drawHouses(game, now) {
       for (const h of game.houses) {
         const key = 'h' + h.id; if (!st.seen.has(key)) st.seen.set(key, now);
-        const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc', hs = T * .72 * (.6 + .4 * e);
-        ctx.save(); ctx.globalAlpha = e;
-        ctx.fillStyle = C.bg; ctx.beginPath(); ctx.roundRect(cx - hs / 2, cy - hs / 2, hs, hs, 5); ctx.fill();
-        ctx.fillStyle = c + '22'; ctx.fill();
-        ctx.shadowColor = c; ctx.shadowBlur = 10; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
-        ctx.shadowBlur = 6; glyph(ctx, MARK[h.colour], cx, cy, T * .16 * e, c); ctx.shadowBlur = 0;
-        ctx.restore();
-        if (e < 1) appearRing(cx, cy, T * .72, c, e);
+        const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc';
+        if (e >= 1) {
+          const sp = spriteFor('h' + h.colour, T * .72, 24, (g) => paintHouse(g, c, h.colour, 1));
+          blit(sp, cx, cy);
+          continue;
+        }
+        ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintHouse(ctx, c, h.colour, e); ctx.restore();
+        appearRing(cx, cy, T * .72, c, e);
       }
     }
     function appearRing(cx, cy, size, c, e) {
@@ -679,16 +732,14 @@ const $m3 = (() => {
     function drawWorks(game, now) {
       for (const w of game.works) {
         const key = 'w' + w.id; if (!st.seen.has(key)) st.seen.set(key, now);
-        const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', ws = T * 1.72 * (.6 + .4 * e);
-        const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350), gs = T * .3 * (1 + .35 * pk * pk) * e;
-        ctx.save(); ctx.globalAlpha = e;
-        ctx.fillStyle = C.bg; ctx.beginPath(); ctx.roundRect(cx - ws / 2, cy - ws / 2, ws, ws, 9); ctx.fill();
-        ctx.fillStyle = c + '1c'; ctx.fill();
-        ctx.shadowColor = c; ctx.shadowBlur = 16; ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke(); ctx.shadowBlur = 0;
-        ctx.strokeStyle = c + '30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(cx - ws / 2 + 6, cy - ws / 2 + 6, ws - 12, ws - 12, 5); ctx.stroke();
-        if (w.tier === 2) { ctx.strokeStyle = c + '88'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(cx - ws / 2 - 4, cy - ws / 2 - 4, ws + 8, ws + 8, 12); ctx.stroke(); }
-        ctx.shadowColor = c; ctx.shadowBlur = 8 + pk * 8; glyph(ctx, MARK[w.colour], cx, cy, gs, c); ctx.shadowBlur = 0;
-        ctx.restore();
+        const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc';
+        const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350);
+        if (e >= 1 && pk === 0) {
+          const sp = spriteFor('w' + w.colour + (w.tier || 1), T * 1.72 + 8, 36, (g) => paintWork(g, c, w.colour, w.tier, 1, 0));
+          blit(sp, cx, cy);
+          continue;
+        }
+        ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintWork(ctx, c, w.colour, w.tier, e, pk); ctx.restore();
         if (e < 1) appearRing(cx, cy, T * 1.72, c, e);
       }
     }
@@ -708,10 +759,12 @@ const $m3 = (() => {
         const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
         if (dots) {
           ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+          ctx.beginPath(); // one path, so one glow pass for all the dots
           for (let i = 0; i < dots; i++) {
-            const a = -Math.PI / 2 + (i + .5) * TAU / DOTS;
-            ctx.beginPath(); ctx.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 3, 0, TAU); ctx.fill();
+            const a = -Math.PI / 2 + (i + .5) * TAU / DOTS, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+            ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, TAU);
           }
+          ctx.fill();
           ctx.restore();
         }
         if (w.ring > 0) {
@@ -834,7 +887,7 @@ const $m3 = (() => {
     // ---------- frame ----------
     function draw(f) {
       const { game, cam, now, alpha } = f;
-      const z = cam.zoom;
+      const z = cam.zoom; st.zoom = z;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, vw, vh);
       if (!game) return;
       ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (vw / 2 - cam.x * z), dpr * (vh / 2 - cam.y * z));
@@ -1151,7 +1204,7 @@ const $m4 = (() => {
         if (b[0] === st.a[0] && b[1] === st.a[1]) { showTip(null); }
         else {
           const act = lineAction(S.tool, st.a, b), res = sim.act(g, act);
-          if (res.ok) { pushHistory({ type: S.tool, act }); hooks.changed(); } else showTip(res.reason, sx, sy);
+          if (res.ok) { pushHistory({ type: S.tool, act, id: S.tool === 'highway' ? g.highways[g.highways.length - 1].id : null }); hooks.changed(); } else showTip(res.reason, sx, sy);
         }
       }
       if (e.pointerType === 'touch') S.preview = null; else setPreview(g, t, sx, sy);
@@ -1194,7 +1247,9 @@ const $m4 = (() => {
       else if (h.type === 'tunnel') {
         const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
         res = erase([a[0] + dx, a[1] + dy]);
-      } else res = { ok: false, reason: "Can't undo that, erase it" };
+      } else if (h.type === 'light' || h.type === 'roundabout') res = sim.act(g, { type: 'unplace', what: h.type, tile: h.tile });
+      else if (h.type === 'highway') res = sim.act(g, { type: 'unplace', what: 'highway', id: h.id });
+      else res = { ok: false, reason: "Can't undo that, erase it" };
       if (res.ok) { hooks.build('untick'); hooks.changed(); }
       else showTip(res.reason, S.mouse[0], S.mouse[1]);
       return res.ok;
@@ -2232,10 +2287,12 @@ const $m12 = (() => {
       // the ring covers its 3x3: road tiles under it are given back (2026-11-24,
       // Ethan). They stay as road but are no longer paid, so erasing them later
       // gives nothing back and nothing can be refunded twice.
+      const rb = game.roundabouts[game.roundabouts.length - 1];
+      rb.freed = [];
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (!inB(game, x + dx, y + dy)) continue;
         const idx = idxOf(game, x + dx, y + dy);
-        if (game.paid[idx] && maskAt(game, x + dx, y + dy)) { delete game.paid[idx]; game.inventory.road++; }
+        if (game.paid[idx] && maskAt(game, x + dx, y + dy)) { delete game.paid[idx]; game.inventory.road++; rb.freed.push(idx); }
       }
       game.events.push({ type: 'placed', tool: 'roundabout' });
     }
@@ -2265,6 +2322,8 @@ const $m12 = (() => {
       if ((ma & (1 << j)) && angleDiff(i0, j) === 1) return fail('Too sharp a turn');
       if ((mb & (1 << j)) && angleDiff((i0 + 4) % 8, j) === 1) return fail('Too sharp a turn');
     }
+    // a bridge along a tunnel or highway ramp would share its lane at the portal (B-3)
+    if (nearRamp(dx, dy, rampVecs(game, first[0], first[1])) || nearRamp(-dx, -dy, rampVecs(game, last[0], last[1]))) return fail('Too close to a ramp');
     const n = needItem(game, 'bridge', 'bridge');
     if (!n.ok) return n;
     if (commit) {
@@ -2387,9 +2446,40 @@ const $m12 = (() => {
     return OK;
   }
 
+  // Undo of a placed tool (B-1): takes just the tool away, roads stay. A
+  // roundabout takes back the road it gave for the tiles under it.
+  function actUnplace(game, a, commit) {
+    const [x, y] = a.tile || [];
+    if (a.what === 'light') {
+      const i = game.lights.findIndex((l) => l.x === x && l.y === y);
+      if (i < 0) return fail('Nothing to undo');
+      if (commit) { game.lights.splice(i, 1); game.inventory.light++; }
+      return OK;
+    }
+    if (a.what === 'roundabout') {
+      const i = game.roundabouts.findIndex((r) => r.x === x && r.y === y);
+      if (i < 0) return fail('Nothing to undo');
+      const rb = game.roundabouts[i], back = (rb.freed || []).filter((idx) => !game.paid[idx] && (rt(game).adj.get(idx) || 0));
+      if (game.inventory.road < back.length) return fail('Not enough road to undo');
+      if (commit) {
+        game.roundabouts.splice(i, 1); game.inventory.roundabout++;
+        for (const idx of back) { game.paid[idx] = true; game.inventory.road--; }
+      }
+      return OK;
+    }
+    if (a.what === 'highway') {
+      const i = game.highways.findIndex((h) => h.id === a.id);
+      if (i < 0) return fail('Nothing to undo');
+      if (commit) { game.highways.splice(i, 1); game.inventory.highway++; }
+      return OK;
+    }
+    return fail('Nothing to undo');
+  }
+  const rt = (game) => RT(game);
+
   const ACTIONS = {
     road: actRoad, erase: actErase, light: actLight, roundabout: actRoundabout,
-    bridge: actBridge, tunnel: actTunnel, highway: actHighway,
+    bridge: actBridge, tunnel: actTunnel, highway: actHighway, unplace: actUnplace,
   };
 
   function runAction(game, action, commit) {
@@ -2587,7 +2677,7 @@ const $m12 = (() => {
     const pts = [], masks = [];
     for (let m = 0; m < 81; m++) { pts[m] = samples(m); masks[m] = sectorMask(Math.floor(m / 9), m % 9); }
     for (let m1 = 0; m1 < 81; m1++) for (let m2 = 0; m2 < 81; m2++) {
-      if (m1 === m2) continue;
+      // the same move clashes with itself unless both cars are in one lane (the 'plain' tables)
       const p1 = pts[m1], p2 = pts[m2];
       let hit = false;
       if (SPECS[m1] === null || SPECS[m2] === null) hit = false;
@@ -3115,12 +3205,12 @@ const $m16 = (() => {
   }
   const getRes = (c, n) => { for (const r of c.rs) if (r.n === n) return r; return null; };
 
-  function addRes(rt, key, c, m, step, vlim, hold, ein) {
-    const r = { n: key, m, g: step, vlim, hold, ein: ein || null };
+  function addRes(rt, key, c, m, step, vlim, hold, ein, ln = 0) {
+    const r = { n: key, m, g: step, vlim, hold, ein: ein || null, ln };
     c.rs.push(r);
     let list = rt.res.get(key);
     if (!list) { list = []; rt.res.set(key, list); }
-    list.push({ car: c.id, c, m, g: step, r, e: ein || null });
+    list.push({ car: c.id, c, m, g: step, r, e: ein || null, ln });
     return r;
   }
   function dropRes(rt, c, r) {
@@ -3140,7 +3230,7 @@ const $m16 = (() => {
       for (const r of c.rs) {
         let list = rt.res.get(r.n);
         if (!list) { list = []; rt.res.set(r.n, list); }
-        list.push({ car: c.id, c, m: r.m, g: r.g, r, e: r.ein || null });
+        list.push({ car: c.id, c, m: r.m, g: r.g, r, e: r.ein || null, ln: r.ln || 0 });
       }
     }
   }
@@ -3331,6 +3421,9 @@ const $m16 = (() => {
   }
 
   // ---------- arbitration ----------
+  // Two cars in the same lane follow each other through a crossing; cars side by
+  // side in a highway's two lanes do not, so the same move from both lanes clashes.
+  function sameLane(rq, e, ln) { return rq.edgeId !== null && e === rq.edgeId && (ln || 0) === (rq.ln || 0); }
   function rightOf(a, b) {
     // is b on a's right-hand side?
     if (a.din > 7 || b.din > 7) return false;
@@ -3355,7 +3448,7 @@ const $m16 = (() => {
             let yields = false;
             for (let m = 0; m < grp.length; m++) {
               if (m === k) continue;
-              if (conflicts(node, grp[k].mv, grp[m].mv, grp[k].edgeId !== null && grp[k].edgeId === grp[m].edgeId) && rightOf(grp[k], grp[m])) { yields = true; break; }
+              if (conflicts(node, grp[k].mv, grp[m].mv, sameLane(grp[k], grp[m].edgeId, grp[m].ln)) && rightOf(grp[k], grp[m])) { yields = true; break; }
             }
             if (!yields) pick = k;
           }
@@ -3413,12 +3506,20 @@ const $m16 = (() => {
       const turns = !prio && mustStop(node, rq.din, rq.dout);
       for (const h of holders) {
         if (h.car === c.id) continue;
-        if (turns || conflicts(node, rq.mv, h.m, rq.edgeId !== null && h.e === rq.edgeId)) { ok = false; blockers.push(h.car); }
+        if (turns || conflicts(node, rq.mv, h.m, sameLane(rq, h.e, h.ln))) { ok = false; blockers.push(h.car); }
       }
       if (ok && !prio) {
-        for (const p of pend) if (conflicts(node, rq.mv, p.mv, rq.edgeId !== null && p.edgeId === rq.edgeId)) { ok = false; blockers.push(p.car.id); }
+        for (const p of pend) if (conflicts(node, rq.mv, p.mv, sameLane(rq, p.edgeId, p.ln))) { ok = false; blockers.push(p.car.id); }
       }
       let roomBlock = false;
+      // A highway's outer lane joins the inner lane's line as it enters the
+      // crossing; it waits while an inner-lane car is beside it or waiting ahead
+      // (B-3). Not a pending request, so the inner car is never held up by it.
+      if (ok && rq.edge && rq.ln > 0) {
+        for (const o of rq.edge.q[0]) {
+          if (o.s > c.s - T.HARD_GAP - 0.05 && !getRes(o, key)) { ok = false; roomBlock = true; blockers.push(o.id); break; }
+        }
+      }
       if (ok && rq.nxt) {
         const d = leaderDist(rt, rq.nxt, rq.rest, 1);
         const cf = clearFrom(rq.nxt), need = prio ? cf + T.HARD_GAP + 0.03 : cf + T.MIN_GAP + 0.05;
@@ -3454,7 +3555,7 @@ const $m16 = (() => {
         holders = rt.res.get(key);
         onLaunched(game, L);
       } else {
-        addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId);
+        addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId, rq.ln);
         c.ws = null; c.prio = 0;
         holders = rt.res.get(key);
       }
@@ -3464,14 +3565,33 @@ const $m16 = (() => {
   }
 
   // ---------- following ----------
+  // A car in the other lane of this highway that has been let into the crossing
+  // ahead swings onto our line there, so we follow it (B-3).
+  function mergingAhead(e, c) {
+    if (!e.q || e.q.length < 2) return null;
+    let best = null;
+    for (let l = 0; l < e.q.length; l++) {
+      if (l === c.ln) continue;
+      for (const o of e.q[l]) {
+        if (o.s <= c.s || !getRes(o, e.to)) continue;
+        const d = o.s - c.s;
+        if (!best || d < best.d) best = { d, car: o };
+      }
+    }
+    return best;
+  }
   function gapAhead(rt, c, e) {
     if (e.q) {
       const q = e.q[c.ln];
       const i = q.indexOf(c);
-      if (i >= 0 && i + 1 < q.length) return { d: q[i + 1].s - c.s, car: q[i + 1] };
+      if (i >= 0 && i + 1 < q.length) {
+        const near = { d: q[i + 1].s - c.s, car: q[i + 1] };
+        const m = mergingAhead(e, c);
+        return m && m.d < near.d ? m : near;
+      }
     }
     const g = rt.graph;
-    let best = null;
+    let best = mergingAhead(e, c);
     // a car from our own lane that has already turned onto another road
     if (e.q) {
       const hs = rt.res.get(e.to);
@@ -3658,7 +3778,7 @@ const $m16 = (() => {
         if (step - c.halt < T.secs(T.STOP_DWELL_S)) continue;
       }
       if (c.ws === null) c.ws = step;
-      push(e.to, { car: c, mv: din * 9 + dout, din, dout, nxt, rest: c.rt, edge: e, edgeId: e.id || null, since: c.ws, prio: c.prio > 0 });
+      push(e.to, { car: c, mv: din * 9 + dout, din, dout, nxt, rest: c.rt, edge: e, edgeId: e.id || null, ln: c.ln, since: c.ws, prio: c.prio > 0 });
     }
     const launches = game.launch;
     for (const L of launches) {
@@ -3708,8 +3828,11 @@ const $m16 = (() => {
         if (r.n === e.to) continue;
         if (!c.gh && r.n === e.from) {
           // released once clear, or once at this lane's stop line when that sits a
-          // hair inside the crossing behind (short lanes into a merge)
-          if (c.s >= Math.min(clearFrom(e), e.len - stopTo(e)) - 1e-6 && step >= r.hold) dropRes(rt, c, r);
+          // hair inside the crossing behind (short lanes into a merge, tunnel ramps)
+          // and the car really has to stop there; one already let through the next
+          // crossing keeps this one until it is clear of it (B-3)
+          const early = !getRes(c, e.to) && c.s >= e.len - stopTo(e) - 1e-6;
+          if ((c.s >= clearFrom(e) - 1e-6 || early) && step >= r.hold) dropRes(rt, c, r);
         } else dropRes(rt, c, r);
       }
     }

@@ -22,12 +22,12 @@ function lightLines(node) {
 }
 const getRes = (c, n) => { for (const r of c.rs) if (r.n === n) return r; return null; };
 
-function addRes(rt, key, c, m, step, vlim, hold, ein) {
-  const r = { n: key, m, g: step, vlim, hold, ein: ein || null };
+function addRes(rt, key, c, m, step, vlim, hold, ein, ln = 0) {
+  const r = { n: key, m, g: step, vlim, hold, ein: ein || null, ln };
   c.rs.push(r);
   let list = rt.res.get(key);
   if (!list) { list = []; rt.res.set(key, list); }
-  list.push({ car: c.id, c, m, g: step, r, e: ein || null });
+  list.push({ car: c.id, c, m, g: step, r, e: ein || null, ln });
   return r;
 }
 function dropRes(rt, c, r) {
@@ -47,7 +47,7 @@ export function rebuildRes(game) {
     for (const r of c.rs) {
       let list = rt.res.get(r.n);
       if (!list) { list = []; rt.res.set(r.n, list); }
-      list.push({ car: c.id, c, m: r.m, g: r.g, r, e: r.ein || null });
+      list.push({ car: c.id, c, m: r.m, g: r.g, r, e: r.ein || null, ln: r.ln || 0 });
     }
   }
 }
@@ -238,6 +238,9 @@ export function mustStop(node, din, dout) {
 }
 
 // ---------- arbitration ----------
+// Two cars in the same lane follow each other through a crossing; cars side by
+// side in a highway's two lanes do not, so the same move from both lanes clashes.
+function sameLane(rq, e, ln) { return rq.edgeId !== null && e === rq.edgeId && (ln || 0) === (rq.ln || 0); }
 function rightOf(a, b) {
   // is b on a's right-hand side?
   if (a.din > 7 || b.din > 7) return false;
@@ -262,7 +265,7 @@ export function orderRequests(node, list) {
           let yields = false;
           for (let m = 0; m < grp.length; m++) {
             if (m === k) continue;
-            if (conflicts(node, grp[k].mv, grp[m].mv, grp[k].edgeId !== null && grp[k].edgeId === grp[m].edgeId) && rightOf(grp[k], grp[m])) { yields = true; break; }
+            if (conflicts(node, grp[k].mv, grp[m].mv, sameLane(grp[k], grp[m].edgeId, grp[m].ln)) && rightOf(grp[k], grp[m])) { yields = true; break; }
           }
           if (!yields) pick = k;
         }
@@ -320,12 +323,20 @@ function arbitrate(game, rt, key, list, newCars) {
     const turns = !prio && mustStop(node, rq.din, rq.dout);
     for (const h of holders) {
       if (h.car === c.id) continue;
-      if (turns || conflicts(node, rq.mv, h.m, rq.edgeId !== null && h.e === rq.edgeId)) { ok = false; blockers.push(h.car); }
+      if (turns || conflicts(node, rq.mv, h.m, sameLane(rq, h.e, h.ln))) { ok = false; blockers.push(h.car); }
     }
     if (ok && !prio) {
-      for (const p of pend) if (conflicts(node, rq.mv, p.mv, rq.edgeId !== null && p.edgeId === rq.edgeId)) { ok = false; blockers.push(p.car.id); }
+      for (const p of pend) if (conflicts(node, rq.mv, p.mv, sameLane(rq, p.edgeId, p.ln))) { ok = false; blockers.push(p.car.id); }
     }
     let roomBlock = false;
+    // A highway's outer lane joins the inner lane's line as it enters the
+    // crossing; it waits while an inner-lane car is beside it or waiting ahead
+    // (B-3). Not a pending request, so the inner car is never held up by it.
+    if (ok && rq.edge && rq.ln > 0) {
+      for (const o of rq.edge.q[0]) {
+        if (o.s > c.s - T.HARD_GAP - 0.05 && !getRes(o, key)) { ok = false; roomBlock = true; blockers.push(o.id); break; }
+      }
+    }
     if (ok && rq.nxt) {
       const d = leaderDist(rt, rq.nxt, rq.rest, 1);
       const cf = clearFrom(rq.nxt), need = prio ? cf + T.HARD_GAP + 0.03 : cf + T.MIN_GAP + 0.05;
@@ -361,7 +372,7 @@ function arbitrate(game, rt, key, list, newCars) {
       holders = rt.res.get(key);
       onLaunched(game, L);
     } else {
-      addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId);
+      addRes(rt, key, c, rq.mv, step, vNode, hold, rq.edgeId, rq.ln);
       c.ws = null; c.prio = 0;
       holders = rt.res.get(key);
     }
@@ -371,14 +382,33 @@ function arbitrate(game, rt, key, list, newCars) {
 }
 
 // ---------- following ----------
+// A car in the other lane of this highway that has been let into the crossing
+// ahead swings onto our line there, so we follow it (B-3).
+function mergingAhead(e, c) {
+  if (!e.q || e.q.length < 2) return null;
+  let best = null;
+  for (let l = 0; l < e.q.length; l++) {
+    if (l === c.ln) continue;
+    for (const o of e.q[l]) {
+      if (o.s <= c.s || !getRes(o, e.to)) continue;
+      const d = o.s - c.s;
+      if (!best || d < best.d) best = { d, car: o };
+    }
+  }
+  return best;
+}
 function gapAhead(rt, c, e) {
   if (e.q) {
     const q = e.q[c.ln];
     const i = q.indexOf(c);
-    if (i >= 0 && i + 1 < q.length) return { d: q[i + 1].s - c.s, car: q[i + 1] };
+    if (i >= 0 && i + 1 < q.length) {
+      const near = { d: q[i + 1].s - c.s, car: q[i + 1] };
+      const m = mergingAhead(e, c);
+      return m && m.d < near.d ? m : near;
+    }
   }
   const g = rt.graph;
-  let best = null;
+  let best = mergingAhead(e, c);
   // a car from our own lane that has already turned onto another road
   if (e.q) {
     const hs = rt.res.get(e.to);
@@ -565,7 +595,7 @@ export function trafficStep(game) {
       if (step - c.halt < T.secs(T.STOP_DWELL_S)) continue;
     }
     if (c.ws === null) c.ws = step;
-    push(e.to, { car: c, mv: din * 9 + dout, din, dout, nxt, rest: c.rt, edge: e, edgeId: e.id || null, since: c.ws, prio: c.prio > 0 });
+    push(e.to, { car: c, mv: din * 9 + dout, din, dout, nxt, rest: c.rt, edge: e, edgeId: e.id || null, ln: c.ln, since: c.ws, prio: c.prio > 0 });
   }
   const launches = game.launch;
   for (const L of launches) {
@@ -615,8 +645,11 @@ export function trafficStep(game) {
       if (r.n === e.to) continue;
       if (!c.gh && r.n === e.from) {
         // released once clear, or once at this lane's stop line when that sits a
-        // hair inside the crossing behind (short lanes into a merge)
-        if (c.s >= Math.min(clearFrom(e), e.len - stopTo(e)) - 1e-6 && step >= r.hold) dropRes(rt, c, r);
+        // hair inside the crossing behind (short lanes into a merge, tunnel ramps)
+        // and the car really has to stop there; one already let through the next
+        // crossing keeps this one until it is clear of it (B-3)
+        const early = !getRes(c, e.to) && c.s >= e.len - stopTo(e) - 1e-6;
+        if ((c.s >= clearFrom(e) - 1e-6 || early) && step >= r.hold) dropRes(rt, c, r);
       } else dropRes(rt, c, r);
     }
   }

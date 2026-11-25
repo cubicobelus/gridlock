@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commute bench</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0c1020; color: #cfd6ea; font: 14px/1.5 system-ui, sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; }
+  #panel { position: fixed; left: 12px; top: 12px; max-width: min(720px, calc(100vw - 24px)); background: rgba(8,10,20,.88); border: 1px solid #2a3150; border-radius: 10px; padding: 12px 14px; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { padding: 2px 8px; text-align: right; } th { color: #8b93b0; font-weight: 600; } td:first-child, th:first-child { text-align: left; }
+  .bad { color: #ff7a6b; } .ok { color: #7be0a5; }
+  button { background: #2a3150; color: #fff; border: 0; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <b>Commute bench</b> &middot; needs <code>node tools/perf.mjs --stress</code> first, then <code>npm start</code><br>
+  <span id="status">Loading…</span>
+  <div style="margin-top:8px"><button id="go">Run again</button></div>
+  <table id="out" style="margin-top:8px"></table>
+</div>
+<script type="module">
+// Times big saved towns the way the game draws them: the sim at 4x speed,
+// the renderer, and the extras the main loop works out every frame.
+import { Camera } from '../src/render/camera.js';
+import { createRenderer } from '../src/render/render.js';
+import * as sim from '../src/sim/game.js';
+
+const canvas = document.getElementById('c'), status = document.getElementById('status'), out = document.getElementById('out');
+const renderer = createRenderer(canvas), cam = new Camera();
+const STEP_MS = 1000 / 50, SPEED = 4, FRAMES = 240;
+const q = new URLSearchParams(location.search);
+// A hidden tab gets no animation frames; then a timer stands in (16.7 ms
+// steps), which still times the sim and drawing but not the real frame rate.
+// (a message, since hidden tabs slow timers to one a second).
+let fake = 0;
+const mc = new MessageChannel(), waiting = [];
+mc.port1.onmessage = () => { const r = waiting.shift(); if (r) r(fake += 1000 / 60); };
+let noFrames = false; // some embedded panes report visible but send no frames
+const tick = (r) => r(fake += 1000 / 60); // back to back: times the work, not the frame rate
+const raf = () => (document.hidden || noFrames)
+  ? new Promise(tick)
+  : new Promise((r) => {
+    let done = false;
+    requestAnimationFrame((t) => { if (!done) { done = true; r(fake = t); } });
+    setTimeout(() => { if (!done) { done = true; noFrames = true; tick(r); } }, 250);
+  });
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const pct = (xs, p) => { const s = xs.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+
+async function bench(name, zoom) {
+  const snap = await (await fetch('../out/' + name)).json();
+  const g = sim.load(snap.state);
+  g.over = null; g.offer = null;
+  const [w, h] = renderer.resize(); cam.setViewport(w, h); cam.fit(g.map.w, g.map.h, 70, 90);
+  if (zoom > 1) { cam.zoom *= zoom; }
+  renderer.reset(g);
+  const wid = g.works.length ? g.works[0].id : null;
+  const simT = [], drawT = [], extraT = [], frameT = [];
+  let last = await raf(), acc = 0;
+  for (let i = 0; i < FRAMES + 20; i++) {
+    const now = await raf(), dt = Math.min(100, now - last); last = now;
+    const t0 = performance.now();
+    acc = Math.min(acc + dt, 250); let steps = 0;
+    while (acc >= STEP_MS) { acc -= STEP_MS; steps += SPEED; }
+    if (steps) { renderer.snapshot(g); for (let k = 0; k < steps; k++) sim.step(g); }
+    const t1 = performance.now();
+    const jams = sim.jams(g), focus = wid != null ? sim.workInfo(g, wid) : null;
+    const t2 = performance.now();
+    renderer.draw({ game: g, cam, now, alpha: acc / STEP_MS, preview: null, drawing: false, mouse: null, jams, focus, spot: null, tutorial: null });
+    const t3 = performance.now();
+    if (i >= 20) { simT.push(t1 - t0); extraT.push(t2 - t1); drawT.push(t3 - t2); frameT.push(dt); }
+  }
+  return { name, zoom, houses: g.houses.length, works: g.works.length, links: g.links.length, cars: g.cars.length,
+    sim: mean(simT), extra: mean(extraT), draw: mean(drawT), drawP95: pct(drawT, 0.95), frame: mean(frameT), frameP95: pct(frameT, 0.95) };
+}
+
+async function runAll() {
+  out.innerHTML = '<tr><th>town</th><th>zoom</th><th>houses</th><th>cars</th><th>sim ms</th><th>extras ms</th><th>draw ms</th><th>draw p95</th><th>frame ms</th><th>fps</th></tr>';
+  let names;
+  try { names = q.get('snap') ? [q.get('snap')] : await (await fetch('../out/perf-index.json')).json(); }
+  catch (e) { status.textContent = 'No snapshots: run node tools/perf.mjs --stress first.'; return; }
+  names.sort((a, b) => (a.includes('stress') ? 1e6 : +(/day(\d+)/.exec(a) || [0, 0])[1] + (a.includes('sprawl') ? 1e3 : 0)) - (b.includes('stress') ? 1e6 : +(/day(\d+)/.exec(b) || [0, 0])[1] + (b.includes('sprawl') ? 1e3 : 0)));
+  const rows = [];
+  for (const n of names) for (const z of [1, 2.5]) {
+    status.textContent = `Running ${n} at zoom ${z}…`;
+    const r = await bench(n, z); rows.push(r);
+    const fps = 1000 / r.frame;
+    out.insertAdjacentHTML('beforeend', `<tr><td>${n.replace(/^perf-|\.json$/g, '')}</td><td>${z}x</td><td>${r.houses}</td><td>${r.cars}</td><td>${r.sim.toFixed(2)}</td><td>${r.extra.toFixed(2)}</td><td class="${r.draw > 8 ? 'bad' : ''}">${r.draw.toFixed(2)}</td><td>${r.drawP95.toFixed(2)}</td><td>${r.frame.toFixed(1)}</td><td class="${fps < 55 ? 'bad' : 'ok'}">${fps.toFixed(0)}</td></tr>`);
+  }
+  status.textContent = `Done. ${innerWidth}x${innerHeight} at ${devicePixelRatio}x pixels. Frame ms is the real time between frames (60 fps = 16.7)` + ((document.hidden || noFrames) ? '; the tab got no animation frames (hidden), so frame ms and fps are not real.' : '.');
+  window.benchResult = rows;
+}
+document.getElementById('go').onclick = runAll;
+runAll();
+</script>
+</body>
+</html>

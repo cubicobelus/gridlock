@@ -278,7 +278,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
       if (b[0] === st.a[0] && b[1] === st.a[1]) { showTip(null); }
       else {
         const act = lineAction(S.tool, st.a, b), res = sim.act(g, act);
-        if (res.ok) { pushHistory({ type: S.tool, act }); hooks.changed(); } else showTip(res.reason, sx, sy);
+        if (res.ok) { pushHistory({ type: S.tool, act, id: S.tool === 'highway' ? g.highways[g.highways.length - 1].id : null }); hooks.changed(); } else showTip(res.reason, sx, sy);
       }
     }
     if (e.pointerType === 'touch') S.preview = null; else setPreview(g, t, sx, sy);
@@ -321,7 +321,9 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     else if (h.type === 'tunnel') {
       const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
       res = erase([a[0] + dx, a[1] + dy]);
-    } else res = { ok: false, reason: "Can't undo that, erase it" };
+    } else if (h.type === 'light' || h.type === 'roundabout') res = sim.act(g, { type: 'unplace', what: h.type, tile: h.tile });
+    else if (h.type === 'highway') res = sim.act(g, { type: 'unplace', what: 'highway', id: h.id });
+    else res = { ok: false, reason: "Can't undo that, erase it" };
     if (res.ok) { hooks.build('untick'); hooks.changed(); }
     else showTip(res.reason, S.mouse[0], S.mouse[1]);
     return res.ok;

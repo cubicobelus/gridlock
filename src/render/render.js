@@ -31,7 +31,8 @@ export function createRenderer(canvas) {
   const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2.5); vw = window.innerWidth; vh = window.innerHeight;
+    // capped at 2: 2.5 drew 56% more pixels for little gain (P-12)
+    dpr = Math.min(window.devicePixelRatio || 1, 2); vw = window.innerWidth; vh = window.innerHeight;
     canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
     canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
     return [vw, vh];
@@ -266,8 +267,12 @@ export function createRenderer(canvas) {
         near = Math.max(0, Math.min(1, (3 - d) / 1.5));
       }
       const deck = .5 - .38 * near;
-      ctx.save(); ctx.globalAlpha = deck * .8; ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 9; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 7;
-      ctx.fillStyle = C.hwy; ctx.lineJoin = 'round'; polyPath(p); ctx.fill(); ctx.restore();
+      // drop shadow: a soft edge from a wide faint stroke instead of a blur,
+      // which over a long deck was a big blur pass every frame (P-12)
+      ctx.save(); ctx.globalAlpha = deck * .8; ctx.lineJoin = 'round';
+      const px = 1 / (dpr * (st.zoom || 1)); // the old shadow was in screen pixels
+      ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = 12 * px;
+      polyPath(p, 5 * px, 7 * px); ctx.fill(); ctx.stroke(); ctx.restore();
       ctx.globalAlpha = deck; ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
       ctx.globalAlpha = 1 - .45 * near;
       ctx.strokeStyle = C.rail; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
@@ -331,17 +336,65 @@ export function createRenderer(canvas) {
 
   // ---------- buildings ----------
   const ease = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+  // ---------- buildings ----------
+  // A glow (shadowBlur) costs a blur pass every time it is drawn, and every
+  // house and workplace has two or three. With 150 buildings that was most of
+  // the frame (P-12, 2026-11-25), so a settled building is drawn once into a
+  // picture at the current zoom and reused; only appearing or pulsing ones are
+  // drawn live. Blur is in screen pixels, so the picture matches exactly.
+  const sprites2 = new Map();
+  let spriteScale = 0;
+  function spriteFor(key, size, pad, paint) {
+    // redrawn when the zoom changes by more than 1%; there are only a dozen
+    // or so of these pictures, so even redrawing them every frame of a zoom is cheap
+    const want = dpr * (st.zoom || 1);
+    if (Math.abs(want / (spriteScale || 1) - 1) > 0.001) { sprites2.clear(); spriteScale = want; }
+    const sc = spriteScale;
+    let sp = sprites2.get(key);
+    if (!sp) {
+      const padW = pad / sc + 2, W = size + padW * 2, px = Math.ceil(W * sc);
+      const cv = document.createElement('canvas'); cv.width = cv.height = px;
+      const g = cv.getContext('2d');
+      g.setTransform(px / W, 0, 0, px / W, px / 2, px / 2);
+      paint(g);
+      sp = { cv, W, px }; sprites2.set(key, sp);
+    }
+    return sp;
+  }
+  // Put a picture 1:1 on whole screen pixels, so its edges stay as crisp as
+  // drawing it live (a half-pixel offset would soften every outline).
+  function blit(sp, cx, cy) {
+    const m = ctx.getTransform(), a = m.a;
+    const dx = Math.round(a * cx + m.e - sp.px / 2), dy = Math.round(a * cy + m.f - sp.px / 2);
+    ctx.drawImage(sp.cv, (dx - m.e) / a, (dy - m.f) / a, sp.px / a, sp.px / a);
+  }
+  function paintHouse(g, c, colour, e) {
+    const hs = T * .72 * (.6 + .4 * e);
+    g.fillStyle = C.bg; g.beginPath(); g.roundRect(-hs / 2, -hs / 2, hs, hs, 5); g.fill();
+    g.fillStyle = c + '22'; g.fill();
+    g.shadowColor = c; g.shadowBlur = 10; g.strokeStyle = c; g.lineWidth = 2; g.stroke();
+    g.shadowBlur = 6; glyph(g, MARK[colour], 0, 0, T * .16 * e, c); g.shadowBlur = 0;
+  }
+  function paintWork(g, c, colour, tier, e, pk) {
+    const ws = T * 1.72 * (.6 + .4 * e), gs = T * .3 * (1 + .35 * pk * pk) * e;
+    g.fillStyle = C.bg; g.beginPath(); g.roundRect(-ws / 2, -ws / 2, ws, ws, 9); g.fill();
+    g.fillStyle = c + '1c'; g.fill();
+    g.shadowColor = c; g.shadowBlur = 16; g.strokeStyle = c; g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
+    g.strokeStyle = c + '30'; g.lineWidth = 1; g.beginPath(); g.roundRect(-ws / 2 + 6, -ws / 2 + 6, ws - 12, ws - 12, 5); g.stroke();
+    if (tier === 2) { g.strokeStyle = c + '88'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-ws / 2 - 4, -ws / 2 - 4, ws + 8, ws + 8, 12); g.stroke(); }
+    g.shadowColor = c; g.shadowBlur = 8 + pk * 8; glyph(g, MARK[colour], 0, 0, gs, c); g.shadowBlur = 0;
+  }
   function drawHouses(game, now) {
     for (const h of game.houses) {
       const key = 'h' + h.id; if (!st.seen.has(key)) st.seen.set(key, now);
-      const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc', hs = T * .72 * (.6 + .4 * e);
-      ctx.save(); ctx.globalAlpha = e;
-      ctx.fillStyle = C.bg; ctx.beginPath(); ctx.roundRect(cx - hs / 2, cy - hs / 2, hs, hs, 5); ctx.fill();
-      ctx.fillStyle = c + '22'; ctx.fill();
-      ctx.shadowColor = c; ctx.shadowBlur = 10; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
-      ctx.shadowBlur = 6; glyph(ctx, MARK[h.colour], cx, cy, T * .16 * e, c); ctx.shadowBlur = 0;
-      ctx.restore();
-      if (e < 1) appearRing(cx, cy, T * .72, c, e);
+      const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc';
+      if (e >= 1) {
+        const sp = spriteFor('h' + h.colour, T * .72, 24, (g) => paintHouse(g, c, h.colour, 1));
+        blit(sp, cx, cy);
+        continue;
+      }
+      ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintHouse(ctx, c, h.colour, e); ctx.restore();
+      appearRing(cx, cy, T * .72, c, e);
     }
   }
   function appearRing(cx, cy, size, c, e) {
@@ -351,16 +404,14 @@ export function createRenderer(canvas) {
   function drawWorks(game, now) {
     for (const w of game.works) {
       const key = 'w' + w.id; if (!st.seen.has(key)) st.seen.set(key, now);
-      const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', ws = T * 1.72 * (.6 + .4 * e);
-      const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350), gs = T * .3 * (1 + .35 * pk * pk) * e;
-      ctx.save(); ctx.globalAlpha = e;
-      ctx.fillStyle = C.bg; ctx.beginPath(); ctx.roundRect(cx - ws / 2, cy - ws / 2, ws, ws, 9); ctx.fill();
-      ctx.fillStyle = c + '1c'; ctx.fill();
-      ctx.shadowColor = c; ctx.shadowBlur = 16; ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke(); ctx.shadowBlur = 0;
-      ctx.strokeStyle = c + '30'; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(cx - ws / 2 + 6, cy - ws / 2 + 6, ws - 12, ws - 12, 5); ctx.stroke();
-      if (w.tier === 2) { ctx.strokeStyle = c + '88'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(cx - ws / 2 - 4, cy - ws / 2 - 4, ws + 8, ws + 8, 12); ctx.stroke(); }
-      ctx.shadowColor = c; ctx.shadowBlur = 8 + pk * 8; glyph(ctx, MARK[w.colour], cx, cy, gs, c); ctx.shadowBlur = 0;
-      ctx.restore();
+      const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc';
+      const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350);
+      if (e >= 1 && pk === 0) {
+        const sp = spriteFor('w' + w.colour + (w.tier || 1), T * 1.72 + 8, 36, (g) => paintWork(g, c, w.colour, w.tier, 1, 0));
+        blit(sp, cx, cy);
+        continue;
+      }
+      ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintWork(ctx, c, w.colour, w.tier, e, pk); ctx.restore();
       if (e < 1) appearRing(cx, cy, T * 1.72, c, e);
     }
   }
@@ -380,10 +431,12 @@ export function createRenderer(canvas) {
       const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
       if (dots) {
         ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+        ctx.beginPath(); // one path, so one glow pass for all the dots
         for (let i = 0; i < dots; i++) {
-          const a = -Math.PI / 2 + (i + .5) * TAU / DOTS;
-          ctx.beginPath(); ctx.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 3, 0, TAU); ctx.fill();
+          const a = -Math.PI / 2 + (i + .5) * TAU / DOTS, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+          ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, TAU);
         }
+        ctx.fill();
         ctx.restore();
       }
       if (w.ring > 0) {
@@ -506,7 +559,7 @@ export function createRenderer(canvas) {
   // ---------- frame ----------
   function draw(f) {
     const { game, cam, now, alpha } = f;
-    const z = cam.zoom;
+    const z = cam.zoom; st.zoom = z;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, vw, vh);
     if (!game) return;
     ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (vw / 2 - cam.x * z), dpr * (vh / 2 - cam.y * z));

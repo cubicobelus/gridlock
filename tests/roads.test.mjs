@@ -238,3 +238,36 @@ test('roads may leave a highway ramp in any direction not under its deck (true a
   for (const to of [[9, 10], [9, 9], [10, 9], [11, 9], [10, 11], [9, 11]]) assert.equal(canAct(g, { type: 'road', from: [10, 10], to }).ok, true, 'to ' + to);
   for (const to of [[11, 10], [11, 11]]) assert.equal(canAct(g, { type: 'road', from: [10, 10], to }).reason, 'Too close to a ramp');
 });
+
+test('undo (unplace) takes back just the tool: light, roundabout (and its road refund), highway', () => {
+  const g = createGame(blankMap(30, 20), 1, { noSpawn: true, inventory: { road: 100, light: 1, roundabout: 1, highway: 1 } });
+  line(g, [10, 5], [10, 13]); line(g, [6, 9], [14, 9]);
+  const links = g.links.length, road = g.inventory.road;
+  assert.ok(act(g, { type: 'light', tile: [10, 9] }).ok);
+  assert.ok(act(g, { type: 'unplace', what: 'light', tile: [10, 9] }).ok);
+  assert.equal(g.lights.length, 0); assert.equal(g.inventory.light, 1); assert.equal(g.links.length, links);
+  assert.ok(act(g, { type: 'roundabout', tile: [10, 9] }).ok);
+  assert.equal(g.inventory.road, road + 5);
+  assert.ok(act(g, { type: 'unplace', what: 'roundabout', tile: [10, 9] }).ok);
+  assert.equal(g.inventory.road, road); assert.equal(g.inventory.roundabout, 1); assert.equal(g.links.length, links);
+  assert.ok(act(g, { type: 'highway', a: [3, 15], b: [20, 17] }).ok);
+  const id = g.highways[0].id;
+  assert.ok(act(g, { type: 'unplace', what: 'highway', id }).ok);
+  assert.equal(g.highways.length, 0); assert.equal(g.inventory.highway, 1);
+  assert.equal(act(g, { type: 'unplace', what: 'highway', id }).ok, false);
+});
+
+test('B-3: a bridge may not run along a tunnel from the same tile, and the same move clashes across two lanes', async () => {
+  const m = blankMap(30, 20);
+  for (let y = 0; y < 20; y++) m.terrain[y] = '.............~~~'.padEnd(30, '.');
+  const g = createGame(m, 1);
+  g.inventory.bridge = 1; g.inventory.tunnel = 1;
+  assert.deepEqual(act(g, { type: 'tunnel', a: [12, 10], b: [16, 10] }), { ok: true });
+  assert.equal(canAct(g, { type: 'bridge', path: [[12, 10], [13, 10], [14, 10], [15, 10], [16, 10]] }).reason, 'Too close to a ramp');
+  assert.equal(canAct(g, { type: 'bridge', path: [[12, 12], [13, 12], [14, 12], [15, 12], [16, 12]] }).ok, true);
+  const { conflicts } = await import('../src/sim/roads.js');
+  const node = { round: false, mp: null };
+  const mv = 2 * 9 + 2;
+  assert.equal(conflicts(node, mv, mv, true), false, 'one lane: the second car just follows');
+  assert.equal(conflicts(node, mv, mv, false), true, 'side by side: they would meet');
+});

@@ -182,10 +182,12 @@ function actRoundabout(game, a, commit) {
     // the ring covers its 3x3: road tiles under it are given back (2026-11-24,
     // Ethan). They stay as road but are no longer paid, so erasing them later
     // gives nothing back and nothing can be refunded twice.
+    const rb = game.roundabouts[game.roundabouts.length - 1];
+    rb.freed = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!inB(game, x + dx, y + dy)) continue;
       const idx = idxOf(game, x + dx, y + dy);
-      if (game.paid[idx] && maskAt(game, x + dx, y + dy)) { delete game.paid[idx]; game.inventory.road++; }
+      if (game.paid[idx] && maskAt(game, x + dx, y + dy)) { delete game.paid[idx]; game.inventory.road++; rb.freed.push(idx); }
     }
     game.events.push({ type: 'placed', tool: 'roundabout' });
   }
@@ -215,6 +217,8 @@ function actBridge(game, a, commit) {
     if ((ma & (1 << j)) && angleDiff(i0, j) === 1) return fail('Too sharp a turn');
     if ((mb & (1 << j)) && angleDiff((i0 + 4) % 8, j) === 1) return fail('Too sharp a turn');
   }
+  // a bridge along a tunnel or highway ramp would share its lane at the portal (B-3)
+  if (nearRamp(dx, dy, rampVecs(game, first[0], first[1])) || nearRamp(-dx, -dy, rampVecs(game, last[0], last[1]))) return fail('Too close to a ramp');
   const n = needItem(game, 'bridge', 'bridge');
   if (!n.ok) return n;
   if (commit) {
@@ -337,9 +341,40 @@ function actErase(game, a, commit) {
   return OK;
 }
 
+// Undo of a placed tool (B-1): takes just the tool away, roads stay. A
+// roundabout takes back the road it gave for the tiles under it.
+function actUnplace(game, a, commit) {
+  const [x, y] = a.tile || [];
+  if (a.what === 'light') {
+    const i = game.lights.findIndex((l) => l.x === x && l.y === y);
+    if (i < 0) return fail('Nothing to undo');
+    if (commit) { game.lights.splice(i, 1); game.inventory.light++; }
+    return OK;
+  }
+  if (a.what === 'roundabout') {
+    const i = game.roundabouts.findIndex((r) => r.x === x && r.y === y);
+    if (i < 0) return fail('Nothing to undo');
+    const rb = game.roundabouts[i], back = (rb.freed || []).filter((idx) => !game.paid[idx] && (rt(game).adj.get(idx) || 0));
+    if (game.inventory.road < back.length) return fail('Not enough road to undo');
+    if (commit) {
+      game.roundabouts.splice(i, 1); game.inventory.roundabout++;
+      for (const idx of back) { game.paid[idx] = true; game.inventory.road--; }
+    }
+    return OK;
+  }
+  if (a.what === 'highway') {
+    const i = game.highways.findIndex((h) => h.id === a.id);
+    if (i < 0) return fail('Nothing to undo');
+    if (commit) { game.highways.splice(i, 1); game.inventory.highway++; }
+    return OK;
+  }
+  return fail('Nothing to undo');
+}
+const rt = (game) => RT(game);
+
 const ACTIONS = {
   road: actRoad, erase: actErase, light: actLight, roundabout: actRoundabout,
-  bridge: actBridge, tunnel: actTunnel, highway: actHighway,
+  bridge: actBridge, tunnel: actTunnel, highway: actHighway, unplace: actUnplace,
 };
 
 export function runAction(game, action, commit) {
@@ -537,7 +572,7 @@ const TABLES = { plain: new Uint8Array(81 * 81), plainFull: new Uint8Array(81 * 
   const pts = [], masks = [];
   for (let m = 0; m < 81; m++) { pts[m] = samples(m); masks[m] = sectorMask(Math.floor(m / 9), m % 9); }
   for (let m1 = 0; m1 < 81; m1++) for (let m2 = 0; m2 < 81; m2++) {
-    if (m1 === m2) continue;
+    // the same move clashes with itself unless both cars are in one lane (the 'plain' tables)
     const p1 = pts[m1], p2 = pts[m2];
     let hit = false;
     if (SPECS[m1] === null || SPECS[m2] === null) hit = false;
