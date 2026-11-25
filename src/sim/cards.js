@@ -28,7 +28,7 @@ export function makeCard(tool) {
   }
   const road = T.CARD_ROAD[tool];
   const give = tool === 'highway'
-    ? 'Highway with 2 ramps'
+    ? 'Highway with 2 ramps' + (road ? ' + ' + road + ' road' : '')
     : '1 ' + LOWER[tool] + (road ? ' + ' + road + ' road' : '');
   return { tool, road, title: NAMES[tool], give, downside: null };
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createGame, step, act } from '../src/sim/game.js';
 import { RT, addBuilding, tkey } from '../src/sim/world.js';
 import { conflicts, MV } from '../src/sim/roads.js';
-import { auditCars, gridlockCheck, orderRequests } from '../src/sim/traffic.js';
+import { auditCars, gridlockCheck, orderRequests, mustStop } from '../src/sim/traffic.js';
 import * as T from '../src/tuning.js';
 import { blankMap, line, run } from './_util.mjs';
 import { buildStress } from '../tools/sim.mjs';
@@ -60,7 +60,7 @@ test('cars keep at least the minimum gap in a lane', () => {
   });
 });
 
-test('smart light: minimum green 4 s, forced switch by 12 s, 1.5 s all-stop gap', () => {
+test('smart light: minimum green, forced switch by the maximum, all-stop gap between', () => {
   const g = plus();
   assert.ok(act(g, { type: 'light', tile: [10, 10] }).ok);
   const phases = [];
@@ -72,7 +72,7 @@ test('smart light: minimum green 4 s, forced switch by 12 s, 1.5 s all-stop gap'
   const greens = phases.filter((x) => x.p !== 'gap').slice(1, -1);
   const gaps = phases.filter((x) => x.p === 'gap').slice(0, -1);
   assert.ok(greens.length >= 4, 'greens ' + greens.length);
-  assert.ok(new Set(phases.map((x) => x.p)).has('ns') && new Set(phases.map((x) => x.p)).has('ew'));
+  assert.ok(new Set(phases.map((x) => x.p)).has(0) && new Set(phases.map((x) => x.p)).has(2));
   for (const x of greens) assert.ok(x.n >= T.secs(T.LIGHT_MIN_GREEN_S), 'green ' + x.n);
   for (const x of gaps) assert.equal(x.n, T.secs(T.LIGHT_GAP_S));
   // A green may outlast the maximum only while nobody waits on the other road
@@ -200,4 +200,44 @@ test('a loaded stress scene of 150 cars stays clean for 10 game minutes', () => 
   assert.ok(idle <= 120, 'wait ' + idle);
   assert.ok(game.trips > 500);
   void tkey;
+});
+
+test('a light gives each road line through it its own green (straight, straight and a diagonal = 3)', () => {
+  const g = plus();
+  line(g, [6, 6], [10, 10]); // a NW-SE diagonal into the crossing
+  addBuilding(g, 'house', 'cyan', 6, 5, [0, 1], 0); // with traffic on it
+  assert.ok(act(g, { type: 'light', tile: [10, 10] }).ok);
+  const seen = new Set();
+  run(g, 20 * 60 * 4, (game) => { const p = game.lights[0].phase; if (p !== 'gap') seen.add(p); });
+  assert.deepEqual([...seen].sort(), [0, 2, 3]);
+});
+
+test('stop signs: a plain 4-way stops everyone, a T stops only turning cars, lights and merges stop no one', () => {
+  const node = (n, extra = {}) => ({ in: Array.from({ length: n }, () => ({ layer: 'surface' })), layer: 'surface', ...extra });
+  assert.equal(mustStop(node(4), 2, 2), true);
+  assert.equal(mustStop(node(3), 2, 2), false);
+  assert.equal(mustStop(node(3), 2, 4), true);
+  assert.equal(mustStop(node(2), 2, 4), false);
+  assert.equal(mustStop(node(4, { light: {} }), 2, 2), false);
+  assert.equal(mustStop(node(4, { round: true }), 2, 2), false);
+  assert.equal(mustStop(node(3, { mp: [[1, 2]] }), 2, 4), false);
+  assert.equal(mustStop(node(4), 8, 2), false); // leaving a driveway is not a stop
+});
+
+test('a light carries more than a stop sign at a busy crossing', () => {
+  const scene = (light) => {
+    const g = createGame(blankMap(30, 30, { start: { house: { x: 2, y: 14, door: [1, 0] }, work: { x: 25, y: 14, door: [-1, 0] } } }), 5,
+      { noOver: true, noSpawn: true, flood: true, inventory: { road: 9999, light: 9, roundabout: 9 } });
+    line(g, [3, 14], [24, 14]); line(g, [14, 3], [14, 24]);
+    addBuilding(g, 'house', 'cyan', 14, 2, [0, 1], 0); addBuilding(g, 'work', 'cyan', 14, 25, [0, -1], 0);
+    for (let i = 0; i < 5; i++) {
+      addBuilding(g, 'house', 'amber', 4 + i, 13, [0, 1], 0); addBuilding(g, 'house', 'amber', 4 + i, 15, [0, -1], 0);
+      addBuilding(g, 'house', 'cyan', 13, 4 + i, [1, 0], 0); addBuilding(g, 'house', 'cyan', 15, 4 + i, [-1, 0], 0);
+    }
+    if (light) assert.ok(act(g, { type: 'light', tile: [14, 14] }).ok);
+    run(g, 20 * 60 * 6);
+    return g.trips;
+  };
+  const plain = scene(false), lit = scene(true);
+  assert.ok(lit > plain * 1.08, `light ${lit} vs stop sign ${plain}`);
 });

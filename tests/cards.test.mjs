@@ -168,3 +168,14 @@ test('first offer on the first trip, then one every Sunday; the clock waits whil
   assert.deepEqual(sundays.map((o) => o.day), [7, 14, 21].slice(0, sundays.length));
   assert.ok(drainEvents(g).filter((e) => e.type === 'offer').length >= 4);
 });
+
+test('every Sunday brings WEEKLY_ROAD road on top of the card offer', () => {
+  const g = mkGame(null, 1, { startRoad: 4 });
+  line(g, [3, 2], [4, 2]);
+  g.offer = null; g.offersGiven = 1;
+  const before = g.inventory.road;
+  let got = 0;
+  while (g.time.day < 7) { step(g); if (g.offer) { got++; break; } }
+  assert.equal(got, 1);
+  assert.equal(g.inventory.road, before + T.WEEKLY_ROAD);
+});

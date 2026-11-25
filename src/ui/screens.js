@@ -1,6 +1,7 @@
 import { CARD } from './icons.js';
 import { dayName, fmtNum } from './hud.js';
 import { C } from '../render/palette.js';
+import { WEEKLY_ROAD as WEEKLY } from '../tuning.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -14,9 +15,9 @@ const HOW = [
   ['Roundabout', 'Click the middle of a crossing. Needs a 3 by 3 area with no buildings. Steady flow for busy junctions.'],
   ['Bridge', 'Drag from land across 1 to 4 tiles of water to land on the other side.'],
   ['Tunnel', 'Drag from land under up to 6 tiles of hill or water. Cars go underground and the surface stays free.'],
-  ['Highway', 'Drag a long straight or diagonal line, 4 to 40 tiles. It passes over everything and joins roads only at its two ends.'],
+  ['Highway', 'Click where it starts, then click where it ends (or drag): any angle, 4 to 20 tiles. It passes over everything and joins roads only at its two ends. Right click cancels.'],
 ];
-const KEYS = 'Left-drag draws, right-drag erases. Scroll to zoom, middle-drag or Space-drag to pan. Space pause, 1 2 3 speed, R road, E erase, Ctrl+Z undo, Esc menu.';
+const KEYS = 'Left-drag draws, right-drag erases. With the erase tool (E), drag a box to clear everything inside it. Scroll to zoom, middle-drag or Space-drag to pan. Space pause, 1 2 3 speed, R road, E erase, Ctrl+Z undo, Esc menu.';
 
 export function paintPreview(canvas, terrain) {
   const h = terrain.length, w = terrain[0].length, k = 4;
@@ -56,7 +57,7 @@ export function createScreens(root, cb) {
 
   function showPick(game) {
     const t = game.time;
-    pick.innerHTML = `<div class="ohead"><h1>Pick a card</h1><p>${dayName(t.weekday)} · day ${t.day}</p></div>
+    pick.innerHTML = `<div class="ohead"><h1>Pick a card</h1><p>${dayName(t.weekday)} · day ${t.day}${t.weekday === 6 ? ' · +' + WEEKLY + ' road this week' : ''}</p></div>
       <div class="cards">${game.offer.map((o, i) => `
         <button class="card" data-i="${i}">${CARD[o.tool] || CARD.road}<h2>${esc(o.title)}</h2><div class="give">${esc(o.give)}</div>${o.downside ? `<div class="cost">${esc(o.downside)}</div>` : ''}</button>`).join('')}</div>`;
     btn(pick, '.card', b => cb.pick(+b.dataset.i));

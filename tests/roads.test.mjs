@@ -206,8 +206,16 @@ test('the five maps load, are valid and start buildings are 6 to 10 tiles apart'
     assert.equal(h.colour, 'amber');
     assert.equal(g.inventory.road, m.startRoad);
   }
-  assert.equal(loadMap('oldtown').startRoad, 32);
-  assert.equal(loadMap('sprawl').startRoad, 70);
+  assert.equal(loadMap('oldtown').startRoad, 38);
+  assert.equal(loadMap('sprawl').startRoad, 80);
   assert.deepEqual(loadMap('plain').size, [40, 24]);
   assert.deepEqual(loadMap('sprawl').size, [64, 36]);
+});
+
+test('highways run at any angle, 4 to 20 tiles', () => {
+  const g = createGame(blankMap(40, 30), 1, { noSpawn: true, inventory: { road: 999, highway: 5 } });
+  assert.equal(canAct(g, { type: 'highway', a: [3, 3], b: [15, 8] }).ok, true);
+  assert.equal(canAct(g, { type: 'highway', a: [3, 20], b: [16, 27] }).ok, true);
+  assert.equal(canAct(g, { type: 'highway', a: [2, 2], b: [24, 10] }).reason, 'Highway too long');
+  assert.ok(act(g, { type: 'highway', a: [3, 3], b: [15, 8] }).ok);
 });

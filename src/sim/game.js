@@ -91,7 +91,7 @@ export function step(game) {
     game.events.push({ type: 'day', day });
     if (!game.opts.noSpawn) spawnDay(game, (tool) => game.forced.push(tool));
     else fireTriggers(game, day, (tool) => game.forced.push(tool));
-    if (game.time.weekday === 6) openOffer(game);
+    if (game.time.weekday === 6) { game.inventory.road += T.WEEKLY_ROAD; game.events.push({ type: 'weekly', road: T.WEEKLY_ROAD }); openOffer(game); }
   }
   demandStep(game);
   if (game.over) return;

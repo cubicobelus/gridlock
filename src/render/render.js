@@ -221,15 +221,22 @@ export function createRenderer(canvas) {
       ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke();
       ctx.beginPath(); ctx.arc(rx, ry, T * .62, 0, TAU); ctx.fillStyle = C.park; ctx.fill(); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = 1.5; ctx.stroke();
     }
-    // smart lights
+    // smart lights: a lamp on each road arm, green for the road line that has the light (line = direction % 4)
+    const LD = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
     for (const l of game.lights) {
-      const [lx, ly] = P(l.x, l.y), o = T * .5;
-      const ns = l.phase === 'ns', ew = l.phase === 'ew';
-      const dots = [[-o, -o, ns], [o, o, ns], [o, -o, ew], [-o, o, ew]];
-      for (const [ox, oy, go] of dots) {
-        const c = go ? C.go : C.tail; ctx.fillStyle = c;
-        ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, lx + ox - 5, ly + oy - 5, 10, 10); ctx.globalAlpha = 1;
-        ctx.beginPath(); ctx.arc(lx + ox, ly + oy, 2.1, 0, TAU); ctx.fill();
+      const [lx, ly] = P(l.x, l.y), arms = new Set();
+      for (const k of game.links) {
+        const o = k.a[0] === l.x && k.a[1] === l.y ? k.b : k.b[0] === l.x && k.b[1] === l.y ? k.a : null;
+        if (o) arms.add(LD.findIndex(d => d[0] === Math.sign(o[0] - l.x) && d[1] === Math.sign(o[1] - l.y)));
+      }
+      for (const i of arms) {
+        if (i < 0) continue;
+        const ux = LD[i][0] / Math.hypot(...LD[i]), uy = LD[i][1] / Math.hypot(...LD[i]);
+        // on the arm, on the right-hand side of cars coming in from it
+        const ox = lx + ux * T * .5 + uy * (RW / 2 + 2), oy = ly + uy * T * .5 - ux * (RW / 2 + 2);
+        const go = l.phase === i % 4, c = go ? C.go : C.tail;
+        ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, ox - 5, oy - 5, 10, 10); ctx.globalAlpha = 1;
+        ctx.fillStyle = c; ctx.beginPath(); ctx.arc(ox, oy, 2.1, 0, TAU); ctx.fill();
       }
     }
   }
@@ -247,16 +254,27 @@ export function createRenderer(canvas) {
     ctx.beginPath(); const all = [...p.left, ...p.right];
     ctx.moveTo(all[0][0] + dx, all[0][1] + dy); for (let i = 1; i < all.length; i++) ctx.lineTo(all[i][0] + dx, all[i][1] + dy); ctx.closePath();
   }
-  function drawHighways(game) {
+  // See-through deck (2026-11-24): half opacity, nearly clear within a few
+  // tiles of the cursor, so roads and buildings underneath stay readable.
+  function drawHighways(game, mw) {
     for (const h of game.highways) {
       const p = highwayPoly(h);
-      ctx.save(); ctx.filter = 'none'; ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 9; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 7;
+      let near = 0;
+      if (mw) {
+        const rx = mw[0] - p.a[0], ry = mw[1] - p.a[1], s = Math.max(0, Math.min(p.L, rx * p.ux + ry * p.uy));
+        const d = Math.hypot(rx - p.ux * s, ry - p.uy * s) / T;
+        near = Math.max(0, Math.min(1, (3 - d) / 1.5));
+      }
+      const deck = .5 - .38 * near;
+      ctx.save(); ctx.globalAlpha = deck * .8; ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 9; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 7;
       ctx.fillStyle = C.hwy; ctx.lineJoin = 'round'; polyPath(p); ctx.fill(); ctx.restore();
-      ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
+      ctx.globalAlpha = deck; ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
+      ctx.globalAlpha = 1 - .45 * near;
       ctx.strokeStyle = C.rail; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
       ctx.beginPath(); for (const side of [p.left, p.right]) { ctx.moveTo(side[0][0], side[0][1]); for (const q of side) ctx.lineTo(q[0], q[1]); } ctx.stroke();
       ctx.setLineDash([7, 9]); ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1.4; ctx.lineCap = 'butt';
       ctx.beginPath(); ctx.moveTo(p.a[0] + p.ux * p.taper, p.a[1] + p.uy * p.taper); ctx.lineTo(p.b[0] - p.ux * p.taper, p.b[1] - p.uy * p.taper); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'round';
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -386,6 +404,12 @@ export function createRenderer(canvas) {
   // ---------- preview and tutorial ----------
   function drawPreview(pv) {
     if (!pv) return;
+    if (pv.box) {
+      const [x0, y0, x1, y1] = pv.box, x = x0 * T + 2, y = y0 * T + 2, w = (x1 - x0 + 1) * T - 4, h = (y1 - y0 + 1) * T - 4;
+      ctx.save(); ctx.fillStyle = 'rgba(255,90,78,.10)'; ctx.strokeStyle = 'rgba(255,90,78,.85)'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke(); ctx.restore();
+      return;
+    }
     const col = pv.ok ? '255,241,193' : '138,146,178';
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (pv.line) {
@@ -496,7 +520,7 @@ export function createRenderer(canvas) {
     drawCars(game, ['surface', 'tunnel'], alpha, now);
     drawGhosts(now);
     drawHouses(game, now); drawWorks(game, now);
-    drawHighways(game);
+    drawHighways(game, f.mouse && !f.over ? cam.toWorld(f.mouse[0], f.mouse[1]) : null);
     drawJams(f.jams, 'highway');
     drawCars(game, ['highway'], alpha, now);
     drawRingsAndLabels(game, now, z);

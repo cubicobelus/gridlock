@@ -12,7 +12,14 @@ const stopTo = (e) => e.stopTo || R;
 const clearFrom = (e) => e.clearFrom || R;
 
 // ---------- helpers ----------
-const axisOf = (di) => (di === 0 || di === 4 || di === 1 || di === 5 ? 'ns' : 'ew');
+// A light gives one green to each road line through it: 0 N-S, 1 NE-SW, 2 E-W, 3 SE-NW.
+const lineOf = (di) => di % 4;
+const OLD_PHASE = { ns: 0, ew: 2 };
+function lightLines(node) {
+  const out = [];
+  if (node) for (const e of node.in) if (e.layer === node.layer && e.di < 8 && !out.includes(lineOf(e.di))) out.push(lineOf(e.di));
+  return out.sort((a, b) => a - b);
+}
 const getRes = (c, n) => { for (const r of c.rs) if (r.n === n) return r; return null; };
 
 function addRes(rt, key, c, m, step, vlim, hold, ein) {
@@ -189,18 +196,45 @@ function replanIfNeeded(game, rt, c) {
 // ---------- lights ----------
 function updateLights(game, rt) {
   for (const l of game.lights) {
-    const cnt = rt.lightCnt.get(tkey(l.x, l.y));
+    if (l.phase in OLD_PHASE) l.phase = OLD_PHASE[l.phase];
+    if (l.next in OLD_PHASE) l.next = OLD_PHASE[l.next];
+    const key = tkey(l.x, l.y), cnt = rt.lightCnt.get(key);
+    const lines = lightLines(rt.graph && rt.graph.nodes.get(key));
     l.t++;
     if (l.phase === 'gap') {
       if (l.t >= T.secs(T.LIGHT_GAP_S)) { l.phase = l.next; l.t = 0; }
-    } else {
-      const cur = l.phase, oth = cur === 'ns' ? 'ew' : 'ns';
-      const wOth = cnt ? cnt[oth].wait : 0, rCur = cnt ? cnt[cur].req : 0;
-      if (l.t >= T.secs(T.LIGHT_MIN_GREEN_S) && wOth > 0 && (l.t >= T.secs(T.LIGHT_MAX_GREEN_S) || rCur === 0)) {
-        l.phase = 'gap'; l.next = oth; l.t = 0;
-      }
+      continue;
+    }
+    if (!lines.length) continue;
+    if (!lines.includes(l.phase)) { l.phase = lines[0]; l.t = 0; continue; }
+    // next line round the cycle with someone waiting
+    let nxt = -1;
+    for (let k = 1; k < lines.length && nxt < 0; k++) {
+      const ln = lines[(lines.indexOf(l.phase) + k) % lines.length];
+      if (cnt && cnt[ln].wait > 0) nxt = ln;
+    }
+    const rCur = cnt ? cnt[l.phase].req : 0;
+    if (nxt >= 0 && l.t >= T.secs(T.LIGHT_MIN_GREEN_S) && (l.t >= T.secs(T.LIGHT_MAX_GREEN_S) || rCur === 0)) {
+      l.phase = 'gap'; l.next = nxt; l.t = 0;
     }
   }
+}
+
+// ---------- stop signs ----------
+// A plain crossing of 4+ roads is an all-way stop: each car comes (almost) to a
+// stop at the line before it may ask to go. At a T (3 roads) the road running
+// straight through has priority and only turning or joining cars stop. Merges,
+// lights and roundabouts never stop anyone; a green light lets a whole queue
+// through at speed, which is what makes a light worth placing (2026-11-24).
+function arms(node) {
+  if (node.arms === undefined) node.arms = node.in.filter((e) => e.layer === node.layer).length;
+  return node.arms;
+}
+export function mustStop(node, din, dout) {
+  if (din >= 8 || node.light || node.round) return false;
+  const n = arms(node);
+  if (n < 3 || (node.mp && n <= 3)) return false;
+  return n >= 4 || din !== dout;
 }
 
 // ---------- arbitration ----------
@@ -268,23 +302,25 @@ function arbitrate(game, rt, key, list, newCars) {
   let holders = rt.res.get(key);
   if (!holders) { holders = []; }
   const pend = [];
-  const cnt = { ns: { req: 0, wait: 0 }, ew: { req: 0, wait: 0 } };
+  const cnt = [0, 1, 2, 3].map(() => ({ req: 0, wait: 0 }));
   for (const rq of order) {
     const c = rq.car;
-    const axis = rq.din < 8 ? axisOf(rq.din) : null;
-    if (axis) cnt[axis].req++;
+    const axis = rq.din < 8 ? lineOf(rq.din) : null;
+    if (axis !== null) cnt[axis].req++;
     const prio = !!rq.prio;
     // light
-    if (node.light && axis && !prio && node.light.phase !== axis) {
+    if (node.light && axis !== null && !prio && node.light.phase !== axis) {
       cnt[axis].wait++;
       c.bl.push(-1);
       continue;
     }
     let ok = true;
     const blockers = [];
+    // all-way stop: cars take turns, one in the crossing at a time
+    const turns = !prio && mustStop(node, rq.din, rq.dout);
     for (const h of holders) {
       if (h.car === c.id) continue;
-      if (conflicts(node, rq.mv, h.m, rq.edgeId !== null && h.e === rq.edgeId)) { ok = false; blockers.push(h.car); }
+      if (turns || conflicts(node, rq.mv, h.m, rq.edgeId !== null && h.e === rq.edgeId)) { ok = false; blockers.push(h.car); }
     }
     if (ok && !prio) {
       for (const p of pend) if (conflicts(node, rq.mv, p.mv, rq.edgeId !== null && p.edgeId === rq.edgeId)) { ok = false; blockers.push(p.car.id); }
@@ -300,14 +336,14 @@ function arbitrate(game, rt, key, list, newCars) {
     }
     if (!ok) {
       if (!roomBlock) pend.push(rq);
-      if (axis) cnt[axis].wait++;
+      if (axis !== null) cnt[axis].wait++;
       for (const b of blockers) c.bl.push(b);
       if (!c.bl.length) c.bl.push(-1);
       continue;
     }
     // grant
     const din = rq.din, dout = rq.dout;
-    const vNode = rq.nxt ? Math.min(rq.edge ? rq.edge.vmax : rq.nxt.vmax, rq.nxt.vmax) * moveFactor(node, din, dout) : T.ARRIVE_SPEED;
+    let vNode = rq.nxt ? Math.min(rq.edge ? rq.edge.vmax : rq.nxt.vmax, rq.nxt.vmax) * moveFactor(node, din, dout) : T.ARRIVE_SPEED;
     const hold = node.round ? step + T.secs(T.ROUNDABOUT_HOLD_S) : 0;
     if (rq.launch) {
       const L = rq.launch;
@@ -522,6 +558,12 @@ export function trafficStep(game) {
     }
     const nxt = c.rt.length ? g.edges.get(c.rt[0]) : null;
     const din = e.di, dout = nxt ? nxt.di : 8;
+    if (!c.gh && !(c.prio > 0) && mustStop(g.nodes.get(e.to), din, dout)) {
+      // stop at the line, wait STOP_DWELL_S, then ask
+      if (distZ > 0.12 || c.v > T.STOP_V) { c.halt = null; continue; }
+      if (c.halt == null) c.halt = step;
+      if (step - c.halt < T.secs(T.STOP_DWELL_S)) continue;
+    }
     if (c.ws === null) c.ws = step;
     push(e.to, { car: c, mv: din * 9 + dout, din, dout, nxt, rest: c.rt, edge: e, edgeId: e.id || null, since: c.ws, prio: c.prio > 0 });
   }

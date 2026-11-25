@@ -28,14 +28,16 @@ export function hasLink(game, ax, ay, bx, by) {
   const i = dirIdx(bx - ax, by - ay);
   return i >= 0 && (maskAt(game, ax, ay) & (1 << i)) !== 0;
 }
+// nearest of the 8 directions to any vector (highways may run at any angle)
+export function nearDir(dx, dy) { return ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 2) % 8 + 8) % 8; }
 function angleDiff(i, j) { const d = Math.abs(i - j); return Math.min(d, 8 - d); }
 
 // directions (as bits) of the tunnel and highway ramps that start on a tile
 export function rampBits(game, x, y) {
   let m = 0;
   for (const t of [...game.tunnels, ...game.highways]) {
-    if (t.a[0] === x && t.a[1] === y) m |= 1 << dirIdx(t.b[0] - t.a[0], t.b[1] - t.a[1]);
-    if (t.b[0] === x && t.b[1] === y) m |= 1 << dirIdx(t.a[0] - t.b[0], t.a[1] - t.b[1]);
+    if (t.a[0] === x && t.a[1] === y) m |= 1 << nearDir(t.b[0] - t.a[0], t.b[1] - t.a[1]);
+    if (t.b[0] === x && t.b[1] === y) m |= 1 << nearDir(t.a[0] - t.b[0], t.a[1] - t.b[1]);
   }
   return m;
 }
@@ -141,7 +143,7 @@ function actLight(game, a, commit) {
   if (!n.ok) return n;
   if (commit) {
     game.inventory.light--;
-    game.lights.push({ x, y, phase: 'ns', t: 0, next: 'ew' });
+    game.lights.push({ x, y, phase: 0, t: 0, next: 0 });
     game.events.push({ type: 'placed', tool: 'light' });
   }
   return OK;
@@ -232,13 +234,14 @@ function actTunnel(game, a, commit) {
 function actHighway(game, a, commit) {
   const A = a.a, B = a.b;
   if (!A || !B) return fail("Can't build here");
-  const ln = line(A, B);
-  if (!ln) return fail('Highways run straight or at 45 degrees');
-  if (ln.n < T.HIGHWAY_MIN) return fail('Highway too short');
-  if (ln.n > T.HIGHWAY_MAX) return fail('Highway too long');
+  // any angle (2026-11-24); length is the straight distance between the ramps
+  const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  if (!(len >= T.HIGHWAY_MIN)) return fail('Highway too short');
+  if (len > T.HIGHWAY_MAX + 1e-9) return fail('Highway too long');
+  const ia = nearDir(B[0] - A[0], B[1] - A[1]), ib = nearDir(A[0] - B[0], A[1] - B[1]);
   if (!isLand(terr(game, A[0], A[1])) || !isLand(terr(game, B[0], B[1]))) return fail('Ramps need land');
   if (buildingAt(game, A[0], A[1]) || buildingAt(game, B[0], B[1])) return fail('Building in the way');
-  if (rampClash(game, A[0], A[1], dirIdx(ln.sx, ln.sy)) || rampClash(game, B[0], B[1], dirIdx(-ln.sx, -ln.sy))) return fail('Too sharp a turn');
+  if (rampClash(game, A[0], A[1], ia) || rampClash(game, B[0], B[1], ib)) return fail('Too sharp a turn');
   if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
   if (diagonalPastCorner(game, A[0], A[1]) || diagonalPastCorner(game, B[0], B[1])) return fail('Too close to a diagonal road');
   const n = needItem(game, 'highway', 'highway');
@@ -341,7 +344,7 @@ export function buildGraph(game) {
     const dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
     const id = from + '>' + to;
     const e = {
-      id, from, to, len, dx, dy, di: dirIdx(dx, dy), layer, vmax, lanes, kind,
+      id, from, to, len, dx, dy, di: nearDir(dx, dy), layer, vmax, lanes, kind,
       fx: a.x, fy: a.y, q: lanes === 2 ? [[], []] : [[]],
     };
     edges.set(id, e); a.out.push(e); b.in.push(e);

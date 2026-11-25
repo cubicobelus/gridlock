@@ -213,6 +213,7 @@ addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT' && e.key !== 'Escape') return;
   const k = e.key;
   if (!run) return;
+  if (k === 'Escape' && input.pendingLine && !screens.anyModal()) { input.cancel(); return; }
   if (k === 'Escape') { if (screens.isOpen('how')) screens.hide('how'); else if (screens.isOpen('pause')) closePause(); else openPause(); return; }
   if (screens.isOpen('pick')) { if (['1', '2', '3'].includes(k)) screens.showPick && document.querySelectorAll('#pick .card')[+k - 1]?.click(); return; }
   if (screens.anyModal() || run.game.over) return;

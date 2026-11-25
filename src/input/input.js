@@ -53,6 +53,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
   function snapEnd(g, a, t) {
     const dx = t[0] - a[0], dy = t[1] - a[1];
     if (!dx && !dy) return a;
+    if (S.tool === 'highway') return inMap(g, t) ? t : a; // highways run at any angle
     const [sx, sy] = snapStep(dx, dy), n = Math.max(Math.abs(dx), Math.abs(dy));
     let b = [a[0] + sx * n, a[1] + sy * n];
     while (!inMap(g, b) && n > 0) { b = [b[0] - sx, b[1] - sy]; }
@@ -105,17 +106,60 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     return true;
   }
   const RING = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  // Snap (2026-11-24): while the mouse keeps heading within SNAP_DEG of straight
+  // or 45 degrees, the road locks onto that line and is laid along it, however
+  // the hand wobbles. Straying LOCK_OFF tiles off the line, or going back,
+  // drops the lock and the road follows the cursor freely again.
+  const SNAP_DEG = 15, HEAD_LEN = 1.2, LOCK_OFF = 1.0;
+  function nearestDir(vx, vy) {
+    const a = Math.atan2(vy, vx), k = Math.round(a / (Math.PI / 4));
+    return { d: [Math.round(Math.cos(k * Math.PI / 4)), Math.round(Math.sin(k * Math.PI / 4))], err: Math.abs(a - k * Math.PI / 4) * 180 / Math.PI };
+  }
+  function lockedAdvance(g, st, cx, cy, sx, sy) {
+    const L = st.lock, len = Math.hypot(L.d[0], L.d[1]), ux = L.d[0] / len, uy = L.d[1] / len;
+    const rx = cx - (L.o[0] + .5), ry = cy - (L.o[1] + .5);
+    const along = rx * ux + ry * uy, perp = Math.abs(rx * uy - ry * ux);
+    const at = (st.last[0] - L.o[0]) * ux + (st.last[1] - L.o[1]) * uy;
+    // let go when well off the line, going back, or clearly turning away (heading > 25 degrees off)
+    const tr = st.trail, hx = cx - tr[0][0], hy = cy - tr[0][1], hl = Math.hypot(hx, hy);
+    const turning = hl >= HEAD_LEN * 0.8 && perp > 0.3 && (hx * ux + hy * uy) / hl < Math.cos(25 * Math.PI / 180);
+    if (perp > LOCK_OFF || along < at - 0.75 * len || turning) { st.lock = null; st.trail = [[cx, cy]]; return false; }
+    let guard = 0;
+    while (guard++ < 80 && perp <= 0.6 && along - ((st.last[0] - L.o[0]) * ux + (st.last[1] - L.o[1]) * uy) >= 0.75 * len) {
+      if (!tryLink(g, st, [st.last[0] + L.d[0], st.last[1] + L.d[1]], sx, sy)) { showTip(st.failReason, sx, sy); st.lock = null; st.trail = [[cx, cy]]; return true; }
+    }
+    showTip(null);
+    return true;
+  }
   function roadAdvance(g, t, sx, sy) {
     const st = S.stroke, [wx, wy] = cam.toWorld(sx, sy);
     const cx = wx / 32, cy = wy / 32;                       // cursor in tile units
+    const tr = st.trail || (st.trail = []);
+    tr.push([cx, cy]);
+    while (tr.length > 2 && Math.hypot(cx - tr[1][0], cy - tr[1][1]) >= HEAD_LEN) tr.shift();
+    if (!st.lock) {
+      const hx = cx - tr[0][0], hy = cy - tr[0][1];
+      if (Math.hypot(hx, hy) >= HEAD_LEN) {
+        const n = nearestDir(hx, hy);
+        // only when the cursor is also roughly along that line from the road end
+        const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
+        if (n.err <= SNAP_DEG && vx * n.d[0] + vy * n.d[1] > 0) st.lock = { d: n.d, o: st.last.slice() };
+      }
+    }
+    if (st.lock && lockedAdvance(g, st, cx, cy, sx, sy)) return;
+    // the first tile waits until the heading is known, so a stroke starts on its line
+    if (!st.did && Math.hypot(cx - (st.last[0] + .5), cy - (st.last[1] + .5)) < HEAD_LEN) return;
     let guard = 0;
     while (guard++ < 80) {
       const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
-      if (Math.max(Math.abs(vx), Math.abs(vy)) < 0.75) break;
+      // step once the cursor is about a tile away, toward the nearest of the
+      // 8 directions (smoother curves than stepping into whichever tile the
+      // cursor enters first, which made staircases)
+      if (Math.hypot(vx, vy) < 0.95) break;
       // Try the step toward the cursor, then the two neighbouring directions
       // (closest to the cursor first). This steps around tight gaps and
       // blocked tiles instead of stopping the stroke.
-      const [dx, dy] = snapStep(vx, vy);
+      const [dx, dy] = nearestDir(vx, vy).d;
       const i0 = RING.findIndex(d => d[0] === dx && d[1] === dy);
       const cands = [RING[i0], RING[(i0 + 1) % 8], RING[(i0 + 7) % 8]]
         .map(d => ({ d, score: (d[0] * vx + d[1] * vy) / Math.hypot(d[0], d[1]) }))
@@ -142,6 +186,29 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     st.first = false; st.last = t;
   }
 
+  // ----- box clear (erase tool, left drag): everything inside the box goes, all refunded -----
+  function boxOf(st) {
+    return [Math.min(st.a[0], st.b[0]), Math.min(st.a[1], st.b[1]), Math.max(st.a[0], st.b[0]), Math.max(st.a[1], st.b[1])];
+  }
+  function setBoxPreview(g, st) {
+    const [x0, y0, x1, y1] = boxOf(st);
+    S.preview = { tool: 'erase', cells: [], box: [x0, y0, x1, y1], ok: true }; hooks.tip(null);
+  }
+  function clearBox(g, st, sx, sy) {
+    const [x0, y0, x1, y1] = boxOf(st);
+    let n = 0; const r0 = g.inventory.road;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!inMap(g, [x, y])) continue;
+      let tgt = eraseTarget(g, [x, y]), guard = 0;
+      while (tgt && guard++ < 4) {
+        if (!sim.act(g, { type: 'erase', tile: tgt }).ok) break;
+        n++; tgt = eraseTarget(g, [x, y]);
+      }
+    }
+    const back = g.inventory.road - r0;
+    if (n) { hooks.build('untick'); hooks.changed(); showTip(back > 0 ? 'Cleared, +' + back + ' road back' : 'Cleared', sx, sy); }
+  }
+
   // ----- pointer events -----
   function onDown(e) {
     hooks.gesture();
@@ -155,11 +222,19 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     if (e.button === 1 || (e.button === 0 && S.space)) { S.pan = { x: sx, y: sy }; if (S.space) S.spaceUsed = true; e.preventDefault(); return; }
     const g = getGame(); if (!g) return;
     const t = cam.tileAt(sx, sy);
+    // highway: the start was clicked earlier; this click places the end (right click cancels)
+    if (S.stroke && S.stroke.pending) {
+      const st = S.stroke;
+      if (e.button === 2) { S.stroke = null; setPreview(g, t, sx, sy); return; }
+      if (e.button !== 0 && e.pointerType !== 'touch') return;
+      st.pending = false; st.id = e.pointerId;
+      return;
+    }
     if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
     if (e.button !== 0 && e.pointerType !== 'touch') return;
     const tool = S.tool;
     if (tool === 'road') S.stroke = { kind: 'road', last: t, tiles: [], did: false, id: e.pointerId };
-    else if (tool === 'erase') { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); }
+    else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
     else if (tool === 'light' || tool === 'roundabout') S.stroke = { kind: 'click', t, id: e.pointerId };
     else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };
     setPreview(g, t, sx, sy);
@@ -172,9 +247,10 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     if (S.pan) { cam.pan(sx - S.pan.x, sy - S.pan.y); S.pan.x = sx; S.pan.y = sy; return; }
     const g = getGame(); if (!g || !hooks.active()) return;
     const t = cam.tileAt(sx, sy), st = S.stroke;
-    if (st && st.id === e.pointerId) {
+    if (st && (st.id === e.pointerId || st.pending)) {
       if (st.kind === 'road') roadAdvance(g, t, sx, sy);
       else if (st.kind === 'erase') eraseAlong(g, t);
+      else if (st.kind === 'box') { st.b = t; setBoxPreview(g, st); return; }
       else if (st.kind === 'click' && (t[0] !== st.t[0] || t[1] !== st.t[1])) { st.t = t; }
       setPreview(g, t, sx, sy);
     } else if (e.pointerType !== 'touch') setPreview(g, t, sx, sy);
@@ -188,12 +264,17 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     S.stroke = null;
     const g = getGame(); if (!g) return;
     const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
+    if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
     if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
     else if (st.kind === 'click') {
       const act = { type: S.tool, tile: t }, res = sim.act(g, act);
       if (res.ok) { pushHistory({ type: S.tool, tile: t }); hooks.changed(); } else showTip(res.reason, sx, sy);
     } else if (st.kind === 'line') {
       const b = snapEnd(g, st.a, t);
+      if (b[0] === st.a[0] && b[1] === st.a[1] && S.tool === 'highway' && !st.clicked) {
+        // a click without a drag: keep the start and wait for a click on the end
+        st.pending = true; st.clicked = true; st.id = null; S.stroke = st; setPreview(g, t, sx, sy); return;
+      }
       if (b[0] === st.a[0] && b[1] === st.a[1]) { showTip(null); }
       else {
         const act = lineAction(S.tool, st.a, b), res = sim.act(g, act);
@@ -252,7 +333,9 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
     get preview() { return S.preview; },
     // true while a build stroke (road, bridge, tunnel, highway) is held down
-    get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line'); },
+    get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box'); },
+    // a highway start is placed and waits for a click on its end
+    get pendingLine() { return !!S.stroke && !!S.stroke.pending; },
     get mouse() { return S.mouse; },
     get hasMouse() { return S.hasMouse; },
     clearHistory() { S.history.length = 0; S.stroke = null; S.preview = null; },

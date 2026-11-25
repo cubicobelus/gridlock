@@ -59,34 +59,37 @@ export const WARN2 = 0.9;
 
 // route finding
 export const WAIT_SNAP_EVERY = 200;     // steps; route costs use a snapshot of lane waits
-export const LIGHT_COST_S = 2.0;
+export const LIGHT_COST_S = 1.5;
 export const ROUNDABOUT_COST_S = 1.0;
-export const CROSSING_COST_S = 0.3;
+export const CROSSING_COST_S = 1.2;     // plain crossings of 3+ roads are stop signs
+export const STOP_DWELL_S = 0.5;        // ...and waits this long at the line before going
+export const STOP_V = 0.3;              // tiles/s: 'stopped' at a stop sign (4+ road crossing, or turning at a T)
 export const REROUTE_S = 45;
 export const STRAND_S = 5;
 
 // lights
-export const LIGHT_MIN_GREEN_S = 4;
-export const LIGHT_MAX_GREEN_S = 12;
-export const LIGHT_GAP_S = 1.5;
+export const LIGHT_MIN_GREEN_S = 3;
+export const LIGHT_MAX_GREEN_S = 10;
+export const LIGHT_GAP_S = 1.0;
 
 // gridlock
 export const GRIDLOCK_EVERY = 20;       // steps (1 s)
 export const GRIDLOCK_LOOP_S = 5;
 
 // roads and inventory
-export const START_ROAD = 38;
-export const CARD_ROAD = { light: 15, roundabout: 10, bridge: 15, tunnel: 10, highway: 5, road: 35 }; // cut ~30% (2026-11-22: "spammed roads and it just worked")
+export const START_ROAD = 44;
+export const CARD_ROAD = { light: 20, roundabout: 15, bridge: 20, tunnel: 15, highway: 15, road: 25 }; // 2026-11-24: road pack was too strong next to tools
+export const WEEKLY_ROAD = 8;          // road tiles every Sunday, on top of the card
 export const BRIDGE_MAX_WATER = 4;
 export const TUNNEL_MAX = 6;
 export const HIGHWAY_MIN = 4;
-export const HIGHWAY_MAX = 40;
+export const HIGHWAY_MAX = 20;            // tiles, straight distance; any angle since 2026-11-24 (was 40, straight or 45 only)
 
 // cards
 export const OFFER_SIZE = 3;
 export const DOWNSIDE_CHANCE = 0.2;
 export const MAIN_TOOL_WEIGHT = 2;
-export const DOWNSIDE_A_ROAD = 80;
+export const DOWNSIDE_A_ROAD = 60;
 export const DOWNSIDE_A_DEMAND = 1.15;
 export const DOWNSIDE_A_DAYS = 7;
 export const DOWNSIDE_B_TOOLS = 2;
