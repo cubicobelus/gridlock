@@ -481,12 +481,13 @@ export function createRenderer(canvas) {
     for (const h of fo.houses) {
       const hx = (h.x + .5) * T, hy = (h.y + .5) * T;
       const col = !h.ok ? C.muted : h.ratio == null ? C.text : h.ratio < 1.6 ? C.go : h.ratio < 2.6 ? C.warm : C.danger;
+      if (h.other) continue; // served by another workplace of this colour: no line
       ctx.strokeStyle = col; ctx.globalAlpha = h.ok ? .55 : .35; ctx.lineWidth = 1.5;
-      ctx.setLineDash(h.ok ? [] : [4, 6]);
+      ctx.setLineDash(h.ok ? [] : h.road ? [10, 5, 2, 5] : [4, 6]); // dash-dot: on roads that don't join; dashed: no road
       ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(hx, hy); ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha = .9; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(hx, hy, T * .55, 0, TAU); ctx.stroke();
-      if (!h.ok) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
+      if (!h.road) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
     }
     ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
     ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();

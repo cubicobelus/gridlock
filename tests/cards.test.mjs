@@ -192,3 +192,14 @@ test('buildings arrive one at a time: one a day early on, every 5th a workplace,
   assert.equal(houses, 4 * works);
   assert.equal(kindsForDay(60).length, 2);
 });
+
+test('a colour only gets another workplace once it has houses to spare for it', async () => {
+  const { runGame, loadMap: lm } = await import('../tools/sim.mjs');
+  for (const seed of [1, 2, 3]) {
+    const g = runGame({ map: lm('plain'), seed, days: 70, strategy: 'greedy', audit: false, opts: { noOver: true } }).game;
+    for (const c of g.colours) {
+      const h = g.houses.filter((x) => x.colour === c).length, w = g.works.filter((x) => x.colour === c).length;
+      if (w >= 2) assert.ok(h >= T.HOUSES_PER_WORK * (w - 1) + T.WORK_START_HOUSES, `${c}: ${w} workplaces for ${h} houses (seed ${seed})`);
+    }
+  }
+});

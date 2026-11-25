@@ -313,14 +313,15 @@ const $m2 = (() => {
   const BUILDINGS_PER_DAY = [[50, 1], [83, 2], [Infinity, 3]]; // up to day N, this many buildings a day, one at a time
   const UNLOCK_DAY = 25;          // lasting this long unlocks the next map
   const HOUSES_PER_WORK = 3;
+  const WORK_START_HOUSES = 2;    // spare houses a colour needs before it gets another workplace
   const TRIGGER_ZONE_WORK_DELAY = 5; // days after a trigger zone opens before workplaces may appear there
   const SPAWN_NEAR_ANY = 7;
-  const HOUSE_MIN_FROM_WORK = 6;   // a new house prefers to be at least this far from its colour's workplaces
+  const HOUSE_FROM_WORK = [5, 11]; // a new house prefers this distance (tiles) to its colour's nearest workplace
   const WORK_FROM_HOUSES = [5, 12]; // a new workplace prefers this average distance to its colour's houses
 
   // score
   const COMMUTE_EMA = 20;
-  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_MIN_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
+  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, WORK_START_HOUSES, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
 })();
 
 // ---- src/render/render.js ----
@@ -808,12 +809,13 @@ const $m3 = (() => {
       for (const h of fo.houses) {
         const hx = (h.x + .5) * T, hy = (h.y + .5) * T;
         const col = !h.ok ? C.muted : h.ratio == null ? C.text : h.ratio < 1.6 ? C.go : h.ratio < 2.6 ? C.warm : C.danger;
+        if (h.other) continue; // served by another workplace of this colour: no line
         ctx.strokeStyle = col; ctx.globalAlpha = h.ok ? .55 : .35; ctx.lineWidth = 1.5;
-        ctx.setLineDash(h.ok ? [] : [4, 6]);
+        ctx.setLineDash(h.ok ? [] : h.road ? [10, 5, 2, 5] : [4, 6]); // dash-dot: on roads that don't join; dashed: no road
         ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(hx, hy); ctx.stroke();
         ctx.setLineDash([]); ctx.globalAlpha = .9; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(hx, hy, T * .55, 0, TAU); ctx.stroke();
-        if (!h.ok) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
+        if (!h.road) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
       }
       ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
       ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
@@ -1849,8 +1851,9 @@ const $m11 = (() => {
       const { spots, doorSet, comps, mine } = collectHouseSpots(game, rt, colour, zs);
       if (!spots.length) continue;
       // Mixed town, not colour zones (Ethan, 2026-11-22): a new house goes near
-      // the town but preferably away from its own colour's workplaces, so trips
-      // cross other colours' streets.
+      // the town, preferably 5 to 11 tiles from its colour's nearest workplace,
+      // so trips cross other colours' streets but not the whole map (2026-11-24:
+      // 'at least 6' alone scattered a new colour all over).
       const classes = [[], [], []];
       const allB = [...game.houses, ...game.works];
       const myWorks = mine.filter(isWork);
@@ -1863,7 +1866,8 @@ const $m11 = (() => {
           dAny = Math.min(dAny, Math.hypot(c[0] - x - 0.5, c[1] - y - 0.5));
         }
         const near = dAny <= T.SPAWN_NEAR_ANY;
-        const cls = near && dWork >= T.HOUSE_MIN_FROM_WORK ? 0 : near ? 1 : 2;
+        const band = dWork >= T.HOUSE_FROM_WORK[0] && dWork <= T.HOUSE_FROM_WORK[1];
+        const cls = near && band ? 0 : near ? 1 : 2;
         classes[cls].push([x, y]);
       }
       for (const list of classes) {
@@ -1941,13 +1945,18 @@ const $m11 = (() => {
     return best;
   }
 
+  // A colour gets another workplace only once its existing ones are served and
+  // WORK_START_HOUSES houses are left over for the new one (2026-11-24: lime had
+  // 2 workplaces for 3 houses). The colour with the most spare houses goes first;
+  // if none qualifies the slot becomes a house.
   function pickWorkColour(game) {
-    const ok = game.colours.filter((c) => {
+    let best = null, bestSpare = -Infinity;
+    for (const c of shuffle(game.rng, game.colours.slice())) {
       const n = counts(game, c);
-      return n.houses >= T.HOUSES_PER_WORK * n.works;
-    });
-    if (!ok.length) return null;
-    return ok[rint(game.rng, ok.length)];
+      const spare = n.houses - T.HOUSES_PER_WORK * n.works;
+      if (spare >= T.WORK_START_HOUSES && spare > bestSpare) { bestSpare = spare; best = c; }
+    }
+    return best;
   }
 
   function emit(game, ev) { game.events.push(ev); }
@@ -2082,10 +2091,30 @@ const $m12 = (() => {
     }
     return m;
   }
-  function rampClash(game, x, y, i) {
-    // a ramp ray may not lie along, or at 45 degrees to, a road link
-    const m = maskAt(game, x, y);
-    for (let j = 0; j < 8; j++) if ((m & (1 << j)) && angleDiff(i, j) <= 1) return true;
+  // Real directions (unit vectors) of the ramps leaving a tile. Highways run at
+  // any angle, so the check against roads uses the true angle, not the nearest
+  // of 8 (2026-11-24: a road straight down from a shallow highway's ramp was
+  // refused though it runs nowhere near the deck).
+  function rampVecs(game, x, y) {
+    const out = [];
+    for (const t of [...game.tunnels, ...game.highways]) {
+      for (const [p, q] of [[t.a, t.b], [t.b, t.a]]) {
+        if (p[0] !== x || p[1] !== y) continue;
+        const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+        out.push([(q[0] - p[0]) / l, (q[1] - p[1]) / l]);
+      }
+    }
+    return out;
+  }
+  const RAMP_COS = Math.cos(46 * Math.PI / 180); // a road within 45 degrees of a ramp runs under its deck
+  function nearRamp(vx, vy, ramps) {
+    const l = Math.hypot(vx, vy) || 1;
+    return ramps.some(([rx, ry]) => (vx * rx + vy * ry) / l > RAMP_COS);
+  }
+  function rampClash(game, x, y, i, vec) {
+    // a ramp ray may not lie along, or within 45 degrees of, a road link
+    const m = maskAt(game, x, y), [ux, uy] = vec || DIRS[i];
+    for (let j = 0; j < 8; j++) if ((m & (1 << j)) && nearRamp(DIRS[j][0], DIRS[j][1], [[ux / Math.hypot(ux, uy), uy / Math.hypot(ux, uy)]])) return true;
     return false;
   }
 
@@ -2135,11 +2164,7 @@ const $m12 = (() => {
     // degrees apart (a bare hairpin corner) is still refused; the drawing input
     // steps around it.
     if (!mergeOK(ma, i) || !mergeOK(mb, (i + 4) % 8)) return fail('Too sharp a turn');
-    const ra = rampBits(game, ax, ay), rb = rampBits(game, bx, by);
-    for (let j = 0; j < 8; j++) {
-      if ((ra & (1 << j)) && angleDiff(i, j) <= 1) return fail('Too close to a ramp');
-      if ((rb & (1 << j)) && angleDiff((i + 4) % 8, j) <= 1) return fail('Too close to a ramp');
-    }
+    if (nearRamp(dx, dy, rampVecs(game, ax, ay)) || nearRamp(-dx, -dy, rampVecs(game, bx, by))) return fail('Too close to a ramp');
     const cost = (ma ? 0 : 1) + (mb ? 0 : 1);
     return { ok: true, cost };
   }
@@ -2204,6 +2229,14 @@ const $m12 = (() => {
     if (commit) {
       game.inventory.roundabout--;
       game.roundabouts.push({ x, y });
+      // the ring covers its 3x3: road tiles under it are given back (2026-11-24,
+      // Ethan). They stay as road but are no longer paid, so erasing them later
+      // gives nothing back and nothing can be refunded twice.
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!inB(game, x + dx, y + dy)) continue;
+        const idx = idxOf(game, x + dx, y + dy);
+        if (game.paid[idx] && maskAt(game, x + dx, y + dy)) { delete game.paid[idx]; game.inventory.road++; }
+      }
       game.events.push({ type: 'placed', tool: 'roundabout' });
     }
     return OK;
@@ -2282,7 +2315,7 @@ const $m12 = (() => {
     const ia = nearDir(B[0] - A[0], B[1] - A[1]), ib = nearDir(A[0] - B[0], A[1] - B[1]);
     if (!isLand(terr(game, A[0], A[1])) || !isLand(terr(game, B[0], B[1]))) return fail('Ramps need land');
     if (buildingAt(game, A[0], A[1]) || buildingAt(game, B[0], B[1])) return fail('Building in the way');
-    if (rampClash(game, A[0], A[1], ia) || rampClash(game, B[0], B[1], ib)) return fail('Too sharp a turn');
+    if (rampClash(game, A[0], A[1], ia, [B[0] - A[0], B[1] - A[1]]) || rampClash(game, B[0], B[1], ib, [A[0] - B[0], A[1] - B[1]])) return fail('Too sharp a turn');
     if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
     if (diagonalPastCorner(game, A[0], A[1]) || diagonalPastCorner(game, B[0], B[1])) return fail('Too close to a diagonal road');
     const n = needItem(game, 'highway', 'highway');
@@ -2790,11 +2823,13 @@ const $m14 = (() => {
   function connectedHouses(game, w) {
     const rt = RT(game), g = rt.graph;
     const hs = rt.housesByColour.get(w.colour) || [];
-    const wk = tkey(...doorTile(w));
-    const wc = g && g.nodes.has(wk) ? g.comp.get(wk) : null;
+    const compOf = (b) => { const k = tkey(...doorTile(b)); return g && g.nodes.has(k) ? g.comp.get(k) : null; };
+    const wc = compOf(w);
+    // road networks that reach any workplace of this colour (a commuter may work at any of them)
+    const any = new Set((rt.worksByColour.get(w.colour) || []).map(compOf).filter((c) => c != null));
     return hs.map(h => {
-      const hk = tkey(...doorTile(h));
-      return { h, ok: wc != null && g.nodes.has(hk) && g.comp.get(hk) === wc };
+      const hc = compOf(h), road = hc != null;
+      return { h, road, ok: wc != null && hc === wc, other: road && hc !== wc && any.has(hc) };
     });
   }
 
@@ -2803,15 +2838,18 @@ const $m14 = (() => {
     const rt = RT(game), w = rt.byId.get(wid);
     if (!w || !game.works.includes(w)) return null;
     const s = store(game), t = s.trips.get(w.id) || null;
-    const houses = connectedHouses(game, w).map(({ h, ok }) => {
+    const houses = connectedHouses(game, w).map(({ h, ok, road, other }) => {
       const ht = s.house.get(h.id);
       const ratio = ht && ht.wid === w.id ? ht.dur / Math.max(0.5, ht.ideal) : null;
-      return { x: h.x, y: h.y, ok, ratio };
+      return { x: h.x, y: h.y, ok, road, other, ratio };
     });
     return {
       id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), trips: w.trips,
       avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
-      unconnected: houses.filter(h => !h.ok).length,
+      unconnected: houses.filter(h => !h.ok && !h.other).length, // can reach no workplace of their colour
+      noRoad: houses.filter(h => !h.road).length,                 // nothing at the door yet
+      apart: houses.filter(h => h.road && !h.ok && !h.other).length, // on roads that reach no workplace of their colour
+      elsewhere: houses.filter(h => h.other).length,              // fine: they work at another one of this colour
     };
   }
 
@@ -2821,7 +2859,7 @@ const $m14 = (() => {
     if (!w) return { text: '', spot: null };
     const s = store(game), step = game.time.step;
     const hs = connectedHouses(game, w);
-    const off = hs.filter(x => !x.ok);
+    const off = hs.filter(x => !x.ok && !x.other); // can reach no workplace of their colour
     if (hs.length && off.length / hs.length >= 0.25) {
       const [wx, wy] = doorTile(w);
       let best = null, bd = Infinity;
@@ -4167,7 +4205,9 @@ const $m18 = (() => {
       const r = fo.avg / Math.max(0.5, fo.ideal);
       lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
     }
-    if (fo.unconnected) lines.push(`<span class="bad">${fo.unconnected} house${fo.unconnected === 1 ? ' has' : 's have'} no road here</span>`);
+    if (fo.noRoad) lines.push(`<span class="bad">${fo.noRoad} house${fo.noRoad === 1 ? ' has' : 's have'} no road yet</span>`);
+    if (fo.apart) lines.push(`<span class="bad">${fo.apart} house${fo.apart === 1 ? ' is' : 's are'} on roads that reach no ${name.toLowerCase()} workplace</span>`);
+    if (fo.elsewhere) lines.push(`${fo.elsewhere} house${fo.elsewhere === 1 ? '' : 's'} can only reach other ${name.toLowerCase()} workplaces`);
     hud.info(lines.join('<br>'), mx, my);
     return fo;
   }

@@ -74,11 +74,13 @@ export function jams(game) {
 function connectedHouses(game, w) {
   const rt = RT(game), g = rt.graph;
   const hs = rt.housesByColour.get(w.colour) || [];
-  const wk = tkey(...doorTile(w));
-  const wc = g && g.nodes.has(wk) ? g.comp.get(wk) : null;
+  const compOf = (b) => { const k = tkey(...doorTile(b)); return g && g.nodes.has(k) ? g.comp.get(k) : null; };
+  const wc = compOf(w);
+  // road networks that reach any workplace of this colour (a commuter may work at any of them)
+  const any = new Set((rt.worksByColour.get(w.colour) || []).map(compOf).filter((c) => c != null));
   return hs.map(h => {
-    const hk = tkey(...doorTile(h));
-    return { h, ok: wc != null && g.nodes.has(hk) && g.comp.get(hk) === wc };
+    const hc = compOf(h), road = hc != null;
+    return { h, road, ok: wc != null && hc === wc, other: road && hc !== wc && any.has(hc) };
   });
 }
 
@@ -87,15 +89,18 @@ export function workInfo(game, wid) {
   const rt = RT(game), w = rt.byId.get(wid);
   if (!w || !game.works.includes(w)) return null;
   const s = store(game), t = s.trips.get(w.id) || null;
-  const houses = connectedHouses(game, w).map(({ h, ok }) => {
+  const houses = connectedHouses(game, w).map(({ h, ok, road, other }) => {
     const ht = s.house.get(h.id);
     const ratio = ht && ht.wid === w.id ? ht.dur / Math.max(0.5, ht.ideal) : null;
-    return { x: h.x, y: h.y, ok, ratio };
+    return { x: h.x, y: h.y, ok, road, other, ratio };
   });
   return {
     id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), trips: w.trips,
     avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
-    unconnected: houses.filter(h => !h.ok).length,
+    unconnected: houses.filter(h => !h.ok && !h.other).length, // can reach no workplace of their colour
+    noRoad: houses.filter(h => !h.road).length,                 // nothing at the door yet
+    apart: houses.filter(h => h.road && !h.ok && !h.other).length, // on roads that reach no workplace of their colour
+    elsewhere: houses.filter(h => h.other).length,              // fine: they work at another one of this colour
   };
 }
 
@@ -105,7 +110,7 @@ export function lossReason(game, wid) {
   if (!w) return { text: '', spot: null };
   const s = store(game), step = game.time.step;
   const hs = connectedHouses(game, w);
-  const off = hs.filter(x => !x.ok);
+  const off = hs.filter(x => !x.ok && !x.other); // can reach no workplace of their colour
   if (hs.length && off.length / hs.length >= 0.25) {
     const [wx, wy] = doorTile(w);
     let best = null, bd = Infinity;

@@ -41,10 +41,30 @@ export function rampBits(game, x, y) {
   }
   return m;
 }
-function rampClash(game, x, y, i) {
-  // a ramp ray may not lie along, or at 45 degrees to, a road link
-  const m = maskAt(game, x, y);
-  for (let j = 0; j < 8; j++) if ((m & (1 << j)) && angleDiff(i, j) <= 1) return true;
+// Real directions (unit vectors) of the ramps leaving a tile. Highways run at
+// any angle, so the check against roads uses the true angle, not the nearest
+// of 8 (2026-11-24: a road straight down from a shallow highway's ramp was
+// refused though it runs nowhere near the deck).
+function rampVecs(game, x, y) {
+  const out = [];
+  for (const t of [...game.tunnels, ...game.highways]) {
+    for (const [p, q] of [[t.a, t.b], [t.b, t.a]]) {
+      if (p[0] !== x || p[1] !== y) continue;
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      out.push([(q[0] - p[0]) / l, (q[1] - p[1]) / l]);
+    }
+  }
+  return out;
+}
+const RAMP_COS = Math.cos(46 * Math.PI / 180); // a road within 45 degrees of a ramp runs under its deck
+function nearRamp(vx, vy, ramps) {
+  const l = Math.hypot(vx, vy) || 1;
+  return ramps.some(([rx, ry]) => (vx * rx + vy * ry) / l > RAMP_COS);
+}
+function rampClash(game, x, y, i, vec) {
+  // a ramp ray may not lie along, or within 45 degrees of, a road link
+  const m = maskAt(game, x, y), [ux, uy] = vec || DIRS[i];
+  for (let j = 0; j < 8; j++) if ((m & (1 << j)) && nearRamp(DIRS[j][0], DIRS[j][1], [[ux / Math.hypot(ux, uy), uy / Math.hypot(ux, uy)]])) return true;
   return false;
 }
 
@@ -94,11 +114,7 @@ export function validateLink(game, ax, ay, bx, by, extraMaskA = 0, extraMaskB = 
   // degrees apart (a bare hairpin corner) is still refused; the drawing input
   // steps around it.
   if (!mergeOK(ma, i) || !mergeOK(mb, (i + 4) % 8)) return fail('Too sharp a turn');
-  const ra = rampBits(game, ax, ay), rb = rampBits(game, bx, by);
-  for (let j = 0; j < 8; j++) {
-    if ((ra & (1 << j)) && angleDiff(i, j) <= 1) return fail('Too close to a ramp');
-    if ((rb & (1 << j)) && angleDiff((i + 4) % 8, j) <= 1) return fail('Too close to a ramp');
-  }
+  if (nearRamp(dx, dy, rampVecs(game, ax, ay)) || nearRamp(-dx, -dy, rampVecs(game, bx, by))) return fail('Too close to a ramp');
   const cost = (ma ? 0 : 1) + (mb ? 0 : 1);
   return { ok: true, cost };
 }
@@ -163,6 +179,14 @@ function actRoundabout(game, a, commit) {
   if (commit) {
     game.inventory.roundabout--;
     game.roundabouts.push({ x, y });
+    // the ring covers its 3x3: road tiles under it are given back (2026-11-24,
+    // Ethan). They stay as road but are no longer paid, so erasing them later
+    // gives nothing back and nothing can be refunded twice.
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!inB(game, x + dx, y + dy)) continue;
+      const idx = idxOf(game, x + dx, y + dy);
+      if (game.paid[idx] && maskAt(game, x + dx, y + dy)) { delete game.paid[idx]; game.inventory.road++; }
+    }
     game.events.push({ type: 'placed', tool: 'roundabout' });
   }
   return OK;
@@ -241,7 +265,7 @@ function actHighway(game, a, commit) {
   const ia = nearDir(B[0] - A[0], B[1] - A[1]), ib = nearDir(A[0] - B[0], A[1] - B[1]);
   if (!isLand(terr(game, A[0], A[1])) || !isLand(terr(game, B[0], B[1]))) return fail('Ramps need land');
   if (buildingAt(game, A[0], A[1]) || buildingAt(game, B[0], B[1])) return fail('Building in the way');
-  if (rampClash(game, A[0], A[1], ia) || rampClash(game, B[0], B[1], ib)) return fail('Too sharp a turn');
+  if (rampClash(game, A[0], A[1], ia, [B[0] - A[0], B[1] - A[1]]) || rampClash(game, B[0], B[1], ib, [A[0] - B[0], A[1] - B[1]])) return fail('Too sharp a turn');
   if (rampBits(game, A[0], A[1]) || rampBits(game, B[0], B[1])) return fail('A ramp is already there');
   if (diagonalPastCorner(game, A[0], A[1]) || diagonalPastCorner(game, B[0], B[1])) return fail('Too close to a diagonal road');
   const n = needItem(game, 'highway', 'highway');

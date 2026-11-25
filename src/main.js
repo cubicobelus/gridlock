@@ -155,7 +155,9 @@ function hoverWork(g) {
     const r = fo.avg / Math.max(0.5, fo.ideal);
     lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
   }
-  if (fo.unconnected) lines.push(`<span class="bad">${fo.unconnected} house${fo.unconnected === 1 ? ' has' : 's have'} no road here</span>`);
+  if (fo.noRoad) lines.push(`<span class="bad">${fo.noRoad} house${fo.noRoad === 1 ? ' has' : 's have'} no road yet</span>`);
+  if (fo.apart) lines.push(`<span class="bad">${fo.apart} house${fo.apart === 1 ? ' is' : 's are'} on roads that reach no ${name.toLowerCase()} workplace</span>`);
+  if (fo.elsewhere) lines.push(`${fo.elsewhere} house${fo.elsewhere === 1 ? '' : 's'} can only reach other ${name.toLowerCase()} workplaces`);
   hud.info(lines.join('<br>'), mx, my);
   return fo;
 }

@@ -102,9 +102,10 @@ export const WORK_EVERY = 5;            // every 5th building is a workplace (4 
 export const BUILDINGS_PER_DAY = [[50, 1], [83, 2], [Infinity, 3]]; // up to day N, this many buildings a day, one at a time
 export const UNLOCK_DAY = 25;          // lasting this long unlocks the next map
 export const HOUSES_PER_WORK = 3;
+export const WORK_START_HOUSES = 2;    // spare houses a colour needs before it gets another workplace
 export const TRIGGER_ZONE_WORK_DELAY = 5; // days after a trigger zone opens before workplaces may appear there
 export const SPAWN_NEAR_ANY = 7;
-export const HOUSE_MIN_FROM_WORK = 6;   // a new house prefers to be at least this far from its colour's workplaces
+export const HOUSE_FROM_WORK = [5, 11]; // a new house prefers this distance (tiles) to its colour's nearest workplace
 export const WORK_FROM_HOUSES = [5, 12]; // a new workplace prefers this average distance to its colour's houses
 
 // score

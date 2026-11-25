@@ -259,8 +259,9 @@ function spawnHouse(game, colour) {
     const { spots, doorSet, comps, mine } = collectHouseSpots(game, rt, colour, zs);
     if (!spots.length) continue;
     // Mixed town, not colour zones (Ethan, 2026-11-22): a new house goes near
-    // the town but preferably away from its own colour's workplaces, so trips
-    // cross other colours' streets.
+    // the town, preferably 5 to 11 tiles from its colour's nearest workplace,
+    // so trips cross other colours' streets but not the whole map (2026-11-24:
+    // 'at least 6' alone scattered a new colour all over).
     const classes = [[], [], []];
     const allB = [...game.houses, ...game.works];
     const myWorks = mine.filter(isWork);
@@ -273,7 +274,8 @@ function spawnHouse(game, colour) {
         dAny = Math.min(dAny, Math.hypot(c[0] - x - 0.5, c[1] - y - 0.5));
       }
       const near = dAny <= T.SPAWN_NEAR_ANY;
-      const cls = near && dWork >= T.HOUSE_MIN_FROM_WORK ? 0 : near ? 1 : 2;
+      const band = dWork >= T.HOUSE_FROM_WORK[0] && dWork <= T.HOUSE_FROM_WORK[1];
+      const cls = near && band ? 0 : near ? 1 : 2;
       classes[cls].push([x, y]);
     }
     for (const list of classes) {
@@ -351,13 +353,18 @@ function pickHouseColour(game) {
   return best;
 }
 
+// A colour gets another workplace only once its existing ones are served and
+// WORK_START_HOUSES houses are left over for the new one (2026-11-24: lime had
+// 2 workplaces for 3 houses). The colour with the most spare houses goes first;
+// if none qualifies the slot becomes a house.
 function pickWorkColour(game) {
-  const ok = game.colours.filter((c) => {
+  let best = null, bestSpare = -Infinity;
+  for (const c of shuffle(game.rng, game.colours.slice())) {
     const n = counts(game, c);
-    return n.houses >= T.HOUSES_PER_WORK * n.works;
-  });
-  if (!ok.length) return null;
-  return ok[rint(game.rng, ok.length)];
+    const spare = n.houses - T.HOUSES_PER_WORK * n.works;
+    if (spare >= T.WORK_START_HOUSES && spare > bestSpare) { bestSpare = spare; best = c; }
+  }
+  return best;
 }
 
 function emit(game, ev) { game.events.push(ev); }

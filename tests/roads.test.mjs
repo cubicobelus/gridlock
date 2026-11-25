@@ -219,3 +219,22 @@ test('highways run at any angle, 4 to 20 tiles', () => {
   assert.equal(canAct(g, { type: 'highway', a: [2, 2], b: [24, 10] }).reason, 'Highway too long');
   assert.ok(act(g, { type: 'highway', a: [3, 3], b: [15, 8] }).ok);
 });
+
+test('a roundabout gives back the road tiles under its 3x3, once', () => {
+  const g = createGame(blankMap(30, 20), 1, { noSpawn: true, inventory: { road: 100, roundabout: 2 } });
+  line(g, [10, 5], [10, 13]); line(g, [6, 9], [14, 9]);
+  const before = g.inventory.road;
+  assert.ok(act(g, { type: 'roundabout', tile: [10, 9] }).ok);
+  assert.equal(g.inventory.road, before + 5); // the centre and the four arm tiles next to it
+  // erasing everything afterwards refunds only the tiles that were still paid
+  for (let y = 5; y <= 13; y++) act(g, { type: 'erase', tile: [10, y] });
+  for (let x = 6; x <= 14; x++) act(g, { type: 'erase', tile: [x, 9] });
+  assert.equal(g.inventory.road, 100);
+});
+
+test('roads may leave a highway ramp in any direction not under its deck (true angle)', () => {
+  const g = createGame(blankMap(40, 30), 1, { noSpawn: true, inventory: { road: 999, highway: 5 } });
+  assert.ok(act(g, { type: 'highway', a: [10, 10], b: [22, 15] }).ok); // about 23 degrees below east
+  for (const to of [[9, 10], [9, 9], [10, 9], [11, 9], [10, 11], [9, 11]]) assert.equal(canAct(g, { type: 'road', from: [10, 10], to }).ok, true, 'to ' + to);
+  for (const to of [[11, 10], [11, 11]]) assert.equal(canAct(g, { type: 'road', from: [10, 10], to }).reason, 'Too close to a ramp');
+});
