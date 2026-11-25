@@ -1,7 +1,7 @@
 // Performance check: grows a town with the auto-player (no losing), and every
 // few days times the sim step at that size. Also saves snapshots of the big
 // towns so tools/bench.html can time drawing them in a browser.
-//   node tools/perf.mjs                         (plain and sprawl, to day 160)
+//   npm run perf                                (plain and sprawl to day 160, plus the stress town)
 //   node tools/perf.mjs --maps sprawl --days 220 --every 20
 // The sim runs 50 steps per game second; at 4x speed that is 200 steps a
 // second, so a step must stay well under 5 ms or the game falls behind.
@@ -77,7 +77,17 @@ if (argv.includes('--stress')) {
 stress town: ${game.houses.length} houses, ${game.works.length} works, ${game.links.length} links, ${game.cars.length} cars | step ms ${mean.toFixed(3)} p95 ${pct(xs, 0.95).toFixed(3)} | ${(mean * 4 / T.DT / 10).toFixed(0)}% of a core at 4x`);
   fs.writeFileSync(path.join(outDir, 'perf-stress.json'), JSON.stringify({ mapId: 'stress', state: serialize(game) }));
 }
-const snaps = fs.readdirSync(outDir).filter((f) => /^perf-.*(day\d+|stress)\.json$/.test(f));
+// the bench times the two biggest towns of each map plus the stress town
+const byMap = new Map();
+for (const f of fs.readdirSync(outDir)) {
+  const m = /^perf-(\w+)-day(\d+)\.json$/.exec(f);
+  if (!m) continue;
+  if (!byMap.has(m[1])) byMap.set(m[1], []);
+  byMap.get(m[1]).push([+m[2], f]);
+}
+const snaps = [];
+for (const list of byMap.values()) snaps.push(...list.sort((x, y) => y[0] - x[0]).slice(0, 2).map((x) => x[1]));
+if (fs.existsSync(path.join(outDir, 'perf-stress.json'))) snaps.push('perf-stress.json');
 fs.writeFileSync(path.join(outDir, 'perf-index.json'), JSON.stringify(snaps));
 fs.writeFileSync(path.join(outDir, `perf-${Date.now()}.json`), JSON.stringify(summary, null, 1));
-console.log('\nSnapshots for the browser bench are in out/perf-<map>-day<N>.json');
+console.log('\nSnapshots saved in out/. Next: npm start, then open http://localhost:8123/tools/bench.html with the tab in front.');
