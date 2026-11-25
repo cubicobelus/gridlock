@@ -40,8 +40,8 @@ for (const id of maps) {
       d.push(r.days); sc.push(r.score);
     }
     const ds = stat(d), ss = stat(sc);
-    rows.push({ map: id, strategy: s, days: ds, score: ss, under15: d.filter((x) => x < 15).length });
-    console.log(`${id.padEnd(8)} ${s.padEnd(14)} days mean ${ds.mean.toFixed(1).padStart(5)}  sd ${ds.sd.toFixed(1).padStart(4)}  min ${String(ds.min).padStart(3)}  max ${String(ds.max).padStart(3)}  score ${ss.mean.toFixed(0).padStart(5)}  under 15 days: ${rows.at(-1).under15}/${seeds}`);
+    rows.push({ map: id, strategy: s, days: ds, score: ss, under15: d.filter((x) => x < 25).length });
+    console.log(`${id.padEnd(8)} ${s.padEnd(14)} days mean ${ds.mean.toFixed(1).padStart(5)}  sd ${ds.sd.toFixed(1).padStart(4)}  min ${String(ds.min).padStart(3)}  max ${String(ds.max).padStart(3)}  score ${ss.mean.toFixed(0).padStart(5)}  under 25 days: ${rows.at(-1).under15}/${seeds}`);
   }
 }
 // Per map: spread between strategies (skill) vs spread between seeds (luck).

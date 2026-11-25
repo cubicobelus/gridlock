@@ -51,7 +51,7 @@
   },
   {
    "name": "ne",
-   "open": 5,
+   "open": 8,
    "rects": [
     [
      43,
@@ -73,7 +73,7 @@
   },
   {
    "name": "se",
-   "open": 9,
+   "open": 15,
    "rects": [
     [
      43,
@@ -95,7 +95,7 @@
   },
   {
    "name": "sw",
-   "open": 13,
+   "open": 22,
    "rects": [
     [
      1,

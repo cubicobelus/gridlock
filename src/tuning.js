@@ -3,7 +3,7 @@
 // time
 export const STEP_MS = 50;
 export const DT = 0.05;                 // seconds per step
-export const DAY_S = 40;                // was 60; shorter days keep the run moving (Ethan, 2026-11-22)
+export const DAY_S = 24;                // was 60, then 40; 24 s since 2026-11-24 so one building arrives per day (Ethan)
 export const STEPS_PER_DAY = Math.round(DAY_S / DT);
 export const secs = (s) => Math.round(s / DT);
 
@@ -47,7 +47,7 @@ export const REST_S = 3;
 // A workplace asks for no more than its houses can serve: houses/workplaces of its
 // colour * load / TRIP_CYCLE_S, capped by the 8 s / 5 s rule. Load ramps with the days.
 export const DEMAND_LOAD_BASE = 0.45;  // share of what a very good network could carry
-export const DEMAND_LOAD_PER_DAY = 0.015;
+export const DEMAND_LOAD_PER_DAY = 0.009; // per 24 s day (0.015 per 40 s day before)
 export const IDEAL_DETOUR = 1.3;        // a very good road is this much longer than the straight line
 export const IDEAL_OVERHEAD_S = 1.5;    // starting, turning and crossings on a very good trip
 export const DEMAND_LOAD_MAX = 1.3;
@@ -78,8 +78,8 @@ export const GRIDLOCK_LOOP_S = 5;
 
 // roads and inventory
 export const START_ROAD = 44;
-export const CARD_ROAD = { light: 20, roundabout: 15, bridge: 20, tunnel: 15, highway: 15, road: 25 }; // 2026-11-24: road pack was too strong next to tools
-export const WEEKLY_ROAD = 8;          // road tiles every Sunday, on top of the card
+export const CARD_ROAD = { light: 12, roundabout: 9, bridge: 12, tunnel: 9, highway: 9, road: 15 }; // per weekly card; weeks are 168 s since 24 s days
+export const WEEKLY_ROAD = 5;          // road tiles every Sunday, on top of the card
 export const BRIDGE_MAX_WATER = 4;
 export const TUNNEL_MAX = 6;
 export const HIGHWAY_MIN = 4;
@@ -89,21 +89,20 @@ export const HIGHWAY_MAX = 20;            // tiles, straight distance; any angle
 export const OFFER_SIZE = 3;
 export const DOWNSIDE_CHANCE = 0.2;
 export const MAIN_TOOL_WEIGHT = 2;
-export const DOWNSIDE_A_ROAD = 60;
+export const DOWNSIDE_A_ROAD = 36;
 export const DOWNSIDE_A_DEMAND = 1.15;
-export const DOWNSIDE_A_DAYS = 7;
+export const DOWNSIDE_A_DAYS = 12;
 export const DOWNSIDE_B_TOOLS = 2;
 export const DOWNSIDE_B_BUILDINGS = 2;
 
 // spawning
-export const COLOUR_DAYS = [7, 14, 21, 28];
+export const COLOUR_DAYS = [12, 23, 35, 47]; // a new colour's workplace and first house arrive together
 export const COLOURS = ['amber', 'cyan', 'pink', 'lime', 'violet'];
-export const WORK_EVERY_DAYS = 3;
-export const HOUSES_PER_SLOT = 2;       // a house day brings this many houses (denser towns, busier roads)
-export const PER_DAY_AFTER_30 = 2;
-export const PER_DAY_AFTER_50 = 3;
+export const WORK_EVERY = 5;            // every 5th building is a workplace (4 houses : 1 workplace)
+export const BUILDINGS_PER_DAY = [[50, 1], [83, 2], [Infinity, 3]]; // up to day N, this many buildings a day, one at a time
+export const UNLOCK_DAY = 25;          // lasting this long unlocks the next map
 export const HOUSES_PER_WORK = 3;
-export const TRIGGER_ZONE_WORK_DELAY = 3; // days after a trigger zone opens before workplaces may appear there
+export const TRIGGER_ZONE_WORK_DELAY = 5; // days after a trigger zone opens before workplaces may appear there
 export const SPAWN_NEAR_ANY = 7;
 export const HOUSE_MIN_FROM_WORK = 6;   // a new house prefers to be at least this far from its colour's workplaces
 export const WORK_FROM_HOUSES = [5, 12]; // a new workplace prefers this average distance to its colour's houses

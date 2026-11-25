@@ -7,6 +7,7 @@ import { createHud } from './ui/hud.js';
 import { createScreens } from './ui/screens.js';
 import { loadProgress, saveProgress, loadResume, saveResume, clearResume } from './ui/store.js';
 import * as sim from './sim/game.js';
+import { UNLOCK_DAY as T_UNLOCK } from './tuning.js';
 
 const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
@@ -79,7 +80,7 @@ function handleOver(g, now) {
   const b = progress.best[run.mapId] || { days: 0, score: 0 };
   const newBest = g.over.day > b.days || g.over.score > b.score;
   progress.best[run.mapId] = { days: Math.max(b.days, g.over.day), score: Math.max(b.score, Math.round(g.over.score)) };
-  if (g.over.day >= 15) unlockNext();
+  if (g.over.day >= T_UNLOCK) unlockNext();
   saveProgress(progress);
   const w = g.works.find(x => x.id === g.over.workId);
   if (w) cam.animateTo((w.x + 1) * T, (w.y + 1) * T, Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1400, 0.5, 0.3);
@@ -103,7 +104,7 @@ function handleEvents(g, now) {
     else if (e.type === 'warn') audio.warn(e.level);
     else if (e.type === 'placed') audio.thunk();
     else if (e.type === 'upgrade') renderer.pulse(e.workId, now);
-    else if (e.type === 'day') { if (e.day > 15 && run.mapIndex >= 0) unlockNext(); }
+    else if (e.type === 'day') { if (e.day > T_UNLOCK && run.mapIndex >= 0) unlockNext(); }
   }
 }
 

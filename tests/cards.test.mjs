@@ -81,7 +81,7 @@ test('card amounts come from tuning and are added on pick', () => {
   assert.equal(canAct(g, { type: 'pick', index: 3 }).ok, false);
 });
 
-test('downside A: 60 road now, demand +15% for 7 days', () => {
+test('downside A: road now, demand +15% for DOWNSIDE_A_DAYS days', () => {
   const g = mkGame(null, 1, { startRoad: 4 });
   line(g, [3, 2], [4, 2]);
   const w = g.works[0];
@@ -91,9 +91,9 @@ test('downside A: 60 road now, demand +15% for 7 days', () => {
   act(g, { type: 'pick', index: 0 });
   assert.equal(g.inventory.road, roadBefore + 60);
   assert.ok(Math.abs(demandRate(g, w) / base - T.DOWNSIDE_A_DEMAND) < 1e-9);
-  g.time.day += 7; // the week is over
+  g.time.day += T.DOWNSIDE_A_DAYS; // the boost is over
   assert.ok(Math.abs(demandRate(g, w) / base - 1) < 0.3); // only the normal daily growth is left
-  g.time.day = 1 + 6;
+  g.time.day = T.DOWNSIDE_A_DAYS;
   assert.ok(demandRate(g, w) > base);
 });
 
@@ -178,4 +178,17 @@ test('every Sunday brings WEEKLY_ROAD road on top of the card offer', () => {
   while (g.time.day < 7) { step(g); if (g.offer) { got++; break; } }
   assert.equal(got, 1);
   assert.equal(g.inventory.road, before + T.WEEKLY_ROAD);
+});
+
+test('buildings arrive one at a time: one a day early on, every 5th a workplace, a colour day brings a pair', async () => {
+  const { kindsForDay } = await import('../src/sim/world.js');
+  let houses = 0, works = 0;
+  for (let d = 2; d <= 50; d++) {
+    const k = kindsForDay(d);
+    if (T.COLOUR_DAYS.includes(d)) { assert.equal(k[0].kind, 'pair'); continue; }
+    assert.equal(k.length, 1, 'day ' + d);
+    if (k[0].kind === 'work') works++; else houses++;
+  }
+  assert.equal(houses, 4 * works);
+  assert.equal(kindsForDay(60).length, 2);
 });

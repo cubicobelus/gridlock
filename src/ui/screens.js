@@ -43,7 +43,7 @@ export function createScreens(root, cb) {
       <div class="maps">${list.map((m, i) => `
         <div class="mapcard ${m.locked ? 'locked' : ''}" data-id="${esc(m.id)}">
           <canvas></canvas><h2>${esc(m.name)}</h2><p class="blurb">${esc(m.blurb)}</p>
-          <div class="best">${m.locked ? 'Last 15 days on ' + esc(list[i - 1].name) + ' to unlock' : (progress.best[m.id] ? `Best ${progress.best[m.id].days} days · ${fmtNum(progress.best[m.id].score)}` : 'Not played yet')}</div>
+          <div class="best">${m.locked ? 'Last 25 days on ' + esc(list[i - 1].name) + ' to unlock' : (progress.best[m.id] ? `Best ${progress.best[m.id].days} days · ${fmtNum(progress.best[m.id].score)}` : 'Not played yet')}</div>
         </div>`).join('')}</div>
       <div class="links"><button id="howlink">How to play</button></div>`;
     maps.querySelectorAll('.mapcard').forEach((el, i) => {

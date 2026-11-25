@@ -13,7 +13,7 @@
   "file": "oldtown.json",
   "unlock": {
    "after": "plain",
-   "days": 15
+   "days": 25
   }
  },
  {
@@ -23,7 +23,7 @@
   "file": "river.json",
   "unlock": {
    "after": "oldtown",
-   "days": 15
+   "days": 25
   }
  },
  {
@@ -33,7 +33,7 @@
   "file": "ridge.json",
   "unlock": {
    "after": "river",
-   "days": 15
+   "days": 25
   }
  },
  {
@@ -43,7 +43,7 @@
   "file": "sprawl.json",
   "unlock": {
    "after": "ridge",
-   "days": 15
+   "days": 25
   }
  }
 ]

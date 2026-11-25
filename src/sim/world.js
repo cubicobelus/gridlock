@@ -366,15 +366,20 @@ function announce(game, b, kind, newColour) {
   emit(game, { type: 'spawn', kind, id: b.id, colour: b.colour, newColour: !!newColour });
 }
 
+// One building at a time (2026-11-24): a day brings 1 building (2 and 3 later
+// on); every WORK_EVERY-th building is a workplace. A colour day brings the new
+// colour's workplace and first house instead. Pure function of the day.
+export function perDay(day) {
+  for (const [upTo, n] of T.BUILDINGS_PER_DAY) if (day <= upTo) return n;
+  return 1;
+}
 export function kindsForDay(day) {
   const ci = T.COLOUR_DAYS.indexOf(day);
   if (ci >= 0) return [{ kind: 'pair', colour: T.COLOURS[ci + 1] }];
-  const n = day <= 30 ? 1 : day <= 50 ? T.PER_DAY_AFTER_30 : T.PER_DAY_AFTER_50;
+  let before = 0; // buildings scheduled on earlier days (colour days skipped)
+  for (let d = 2; d < day; d++) if (!T.COLOUR_DAYS.includes(d)) before += perDay(d);
   const out = [];
-  for (let i = 0; i < n; i++) {
-    if (i === 0 && day % T.WORK_EVERY_DAYS === 0) out.push({ kind: 'work' });
-    else for (let j = 0; j < T.HOUSES_PER_SLOT; j++) out.push({ kind: 'house' });
-  }
+  for (let i = 0; i < perDay(day); i++) out.push({ kind: (before + i + 1) % T.WORK_EVERY === 0 ? 'work' : 'house' });
   return out;
 }
 
