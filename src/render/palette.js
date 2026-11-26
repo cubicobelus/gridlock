@@ -7,7 +7,7 @@ export const HLANE2 = 11.5;      // highway outer lane offset (px); the highway 
 export const C = {
   bg: '#0c1020', edgeTile: '#080b16', park: '#0e211e', tree: '#163a31',
   water: '#0a1a35', waterEdge: '#173563', hill: '#141a2c',
-  road: '#232a3e', roadEdge: '#2f3750', rail: '#4a5576',
+  road: '#232a3e', roadEdge: '#2f3750', rail: '#4a5576', fast: '#2e3956', sign: '#ffcf5a',
   hwy: '#2a3248', head: '#fff1c1', tail: '#ff4b3a', body: '#2a3145',
   danger: '#ff5a4e', go: '#5cffa8', text: '#e8ebf7', muted: '#8a92b2', warm: '#fff1c1',
 };

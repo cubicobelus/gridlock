@@ -232,6 +232,8 @@ function arms(node) {
 }
 export function mustStop(node, din, dout) {
   if (din >= 8 || node.light || node.round) return false;
+  // priority sign: the main road never stops, side roads always do
+  if (node.sign) return lineOf(din) !== node.sign.line;
   const n = arms(node);
   if (n < 3 || (node.mp && n <= 3)) return false;
   return n >= 4 || din !== dout;
@@ -298,10 +300,36 @@ function pickLane(e) {
   return best;
 }
 
+// A car on the main road of a priority sign that is about to reach the
+// crossing; a side car waits for it unless their paths do not meet.
+function mainCarComing(rt, node, mv, sameLaneOf) {
+  const line = node.sign.line, g = rt.graph;
+  for (const e of node.in) {
+    if (e.layer !== node.layer || lineOf(e.di) !== line) continue;
+    for (const q of e.q) {
+      for (let i = q.length - 1; i >= 0; i--) {
+        const o = q[i];
+        const d = e.len - stopTo(e) - o.s;
+        if (d > T.SIGN_LOOK) break;
+        if (getRes(o, node.key) || o.v < 0.2) continue;
+        const nx = o.rt.length ? g.edges.get(o.rt[0]) : null;
+        const om = e.di * 9 + (nx ? nx.di : 8);
+        if (conflicts(node, mv, om, sameLaneOf(e.id, o.ln))) return o;
+      }
+    }
+  }
+  return null;
+}
+
 function arbitrate(game, rt, key, list, newCars) {
   const g = rt.graph, step = game.time.step;
   const node = g.nodes.get(key);
-  const order = orderRequests(node, list);
+  let order = orderRequests(node, list);
+  // priority sign: main road requests (and anti-gridlock priority) go first
+  if (node.sign) {
+    const first = (rq) => rq.prio || (rq.din < 8 && lineOf(rq.din) === node.sign.line);
+    order = [...order.filter(first), ...order.filter((rq) => !first(rq))];
+  }
   let holders = rt.res.get(key);
   if (!holders) { holders = []; }
   const pend = [];
@@ -329,6 +357,13 @@ function arbitrate(game, rt, key, list, newCars) {
       for (const p of pend) if (conflicts(node, rq.mv, p.mv, sameLane(rq, p.edgeId, p.ln))) { ok = false; blockers.push(p.car.id); }
     }
     let roomBlock = false;
+    // priority sign: a side car (or one leaving a door here) waits for a gap in
+    // the main road's traffic. Not a pending request, so main cars that come
+    // after it are never held up by it.
+    if (ok && !prio && node.sign && (rq.din >= 8 || lineOf(rq.din) !== node.sign.line)) {
+      const o = mainCarComing(rt, node, rq.mv, (eid, ln) => sameLane(rq, eid, ln));
+      if (o) { ok = false; roomBlock = true; blockers.push(o.id); }
+    }
     // A highway's outer lane joins the inner lane's line as it enters the
     // crossing; it waits while an inner-lane car is beside it or waiting ahead
     // (B-3). Not a pending request, so the inner car is never held up by it.
@@ -693,10 +728,11 @@ export function auditCars(game) {
     if (!e) continue;
     const [px, py] = lanePos(rt, c);
     let layer = e.layer;
-    // Two highways that cross are a flyover: each highway is its own level.
-    if (layer === 'highway' && e.kind === 'main') {
-      const m = /^H(\d+)/.exec(String(c.e));
-      if (m) layer = 'highway' + m[1];
+    // Two highways that cross are a flyover, two tunnels that cross are at
+    // different depths: each highway and each tunnel is its own level.
+    if ((layer === 'highway' || layer === 'tunnel') && e.kind === 'main') {
+      const m = /^([HT])(\d+)/.exec(String(c.e));
+      if (m) layer = layer + m[2];
     }
     if (e.kind === 'ramp') {
       const surfaceEnd = g.nodes.get(e.from).layer === 'surface';

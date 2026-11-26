@@ -111,7 +111,7 @@ button{font:inherit;color:inherit}
 <script>
 // Built by tools/build.mjs from src/ and maps/. Edit those, then rebuild.
 "use strict";
-globalThis.COMMUTE_MAPS = {"index":[{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","file":"plain.json","unlock":null},{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","file":"oldtown.json","unlock":{"after":"plain","days":25}},{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","file":"river.json","unlock":{"after":"oldtown","days":25}},{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","file":"ridge.json","unlock":{"after":"river","days":25}},{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","file":"sprawl.json","unlock":{"after":"ridge","days":25}}],"plain":{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","size":[40,24],"terrain":["........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................","........................................","..............................~~~.......","..............................~~~.......","........................................","........................................","........................................","........................................","........................................","........................................"],"start":{"house":{"x":8,"y":11,"door":[1,0]},"work":{"x":15,"y":11,"door":[-1,0]}},"mainTool":"light","startRoad":44,"pool":["light","roundabout","highway","road"],"zones":[{"name":"town","open":1,"rects":[[1,1,38,22]]}],"triggers":[]},"oldtown":{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","size":[36,22],"terrain":["....................................","....................................","....................................","....pppp......pppp......pppp........","....pppp......pppp......pppp........","....pppp......pppp......pppp..ppp...","..............................ppp...","..............................ppp...",".................~~.................",".......ppp.......~~.................",".......ppp..................~~......",".......ppp..................~~......","....................................","....................................","...~~~.........pp.....ppp...........","...~~~.........pp.....ppp......ppp..","..........~~~.........ppp......ppp..","..........~~~..................ppp..","....pppp............~~....~~........","....pppp............~~....~~........","....................................","...................................."],"start":{"house":{"x":13,"y":11,"door":[1,0]},"work":{"x":20,"y":11,"door":[-1,0]}},"mainTool":"roundabout","startRoad":38,"zones":[{"name":"town","open":1,"rects":[[1,1,34,20]]}],"triggers":[]},"river":{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","size":[44,26],"terrain":[".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................","....................~~~.....................","....................~~~.....................",".....................~~~....................","......................~~~...................",".......................~~~..................","........................~~~.................",".........................~~~................","..........................~~~...............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~.............."],"start":{"house":{"x":7,"y":17,"door":[1,0]},"work":{"x":14,"y":17,"door":[-1,0]}},"mainTool":"bridge","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,0,19,1],[1,1,19,1],[1,2,19,1],[1,3,19,1],[1,4,19,1],[1,5,19,1],[1,6,19,1],[1,7,19,1],[1,8,18,1],[1,9,18,1],[1,10,19,1],[1,11,20,1],[1,12,21,1],[1,13,22,1],[1,14,23,1],[1,15,24,1],[1,16,24,1],[1,17,24,1],[1,18,24,1],[1,19,24,1],[1,20,24,1],[1,21,24,1],[1,22,24,1],[1,23,24,1],[1,24,24,1],[1,25,24,1]]},{"name":"east","open":8,"rects":[[24,0,19,1],[24,1,19,1],[24,2,19,1],[24,3,19,1],[24,4,19,1],[24,5,19,1],[24,6,19,1],[24,7,19,1],[24,8,19,1],[24,9,19,1],[25,10,18,1],[26,11,17,1],[27,12,16,1],[28,13,15,1],[29,14,14,1],[30,15,13,1],[31,16,12,1],[31,17,12,1],[31,18,12,1],[31,19,12,1],[31,20,12,1],[31,21,12,1],[31,22,12,1],[31,23,12,1],[31,24,12,1],[31,25,12,1]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"bridge"}]},"ridge":{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","size":[44,26],"terrain":["............................................","............................................","............................................",".....................^^^....................",".....................^^^.........pp.........",".....................^^^.........pp.........",".......pp............^^^....................",".......pp............^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................","..........~~~........^^^....................","..........~~~........^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^...................."],"start":{"house":{"x":8,"y":12,"door":[1,0]},"work":{"x":15,"y":12,"door":[-1,0]}},"mainTool":"tunnel","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,1,19,24]]},{"name":"east","open":10,"rects":[[25,1,18,24]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"tunnel"}]},"sprawl":{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","size":[64,36],"start":{"house":{"x":5,"y":6,"door":[1,0]},"work":{"x":12,"y":6,"door":[-1,0]}},"mainTool":"highway","startRoad":80,"zones":[{"name":"nw","open":1,"rects":[[1,1,20,13]],"houseColours":["amber","pink","violet"],"workColours":["cyan","lime","pink"]},{"name":"ne","open":8,"rects":[[43,1,20,13]],"houseColours":["cyan","lime","amber"],"workColours":["amber","violet","pink"]},{"name":"se","open":15,"rects":[[43,21,20,14]],"houseColours":["violet","amber","cyan"],"workColours":["pink","lime","cyan"]},{"name":"sw","open":22,"rects":[[1,21,20,14]],"houseColours":["lime","pink","violet"],"workColours":["violet","amber","cyan"]}],"triggers":[{"when":"zoneOpens","zone":"ne","give":"highway"},{"when":"zoneOpens","zone":"se","give":"highway"},{"when":"zoneOpens","zone":"sw","give":"highway"},{"when":"zoneOpens","zone":"se","give":"bridge"},{"when":"zoneOpens","zone":"sw","give":"bridge"}],"terrain":["................................................................","................................................................","................................................................","................................................................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","................................................................","................................................................","............................................~~~.................","............................................~~~.................","................................................................","................................................................","................................................................","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","................................................................","................................................................","....................~~~~........................................","....................~~~~........................................","....................~~~~........................................","................................................................","................................................................","................................................................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","................................................................","................................................................","................................................................","................................................................"]}};
+globalThis.COMMUTE_MAPS = {"index":[{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","file":"plain.json","unlock":null},{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","file":"oldtown.json","unlock":{"after":"plain","days":25}},{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","file":"river.json","unlock":{"after":"oldtown","days":25}},{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","file":"ridge.json","unlock":{"after":"river","days":25}},{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","file":"sprawl.json","unlock":{"after":"ridge","days":25}}],"plain":{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","size":[40,24],"terrain":["........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................","........................................","..............................~~~.......","..............................~~~.......","........................................","........................................","........................................","........................................","........................................","........................................"],"start":{"house":{"x":8,"y":11,"door":[1,0]},"work":{"x":15,"y":11,"door":[-1,0]}},"mainTool":"light","startRoad":44,"pool":["light","roundabout","highway","oneway","sign","fast","road"],"zones":[{"name":"town","open":1,"rects":[[1,1,38,22]]}],"triggers":[]},"oldtown":{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","size":[36,22],"terrain":["....................................","....................................","....................................","....pppp......pppp......pppp........","....pppp......pppp......pppp........","....pppp......pppp......pppp..ppp...","..............................ppp...","..............................ppp...",".................~~.................",".......ppp.......~~.................",".......ppp..................~~......",".......ppp..................~~......","....................................","....................................","...~~~.........pp.....ppp...........","...~~~.........pp.....ppp......ppp..","..........~~~.........ppp......ppp..","..........~~~..................ppp..","....pppp............~~....~~........","....pppp............~~....~~........","....................................","...................................."],"start":{"house":{"x":13,"y":11,"door":[1,0]},"work":{"x":20,"y":11,"door":[-1,0]}},"mainTool":"roundabout","startRoad":38,"zones":[{"name":"town","open":1,"rects":[[1,1,34,20]]}],"triggers":[]},"river":{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","size":[44,26],"terrain":[".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................","....................~~~.....................","....................~~~.....................",".....................~~~....................","......................~~~...................",".......................~~~..................","........................~~~.................",".........................~~~................","..........................~~~...............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~.............."],"start":{"house":{"x":7,"y":17,"door":[1,0]},"work":{"x":14,"y":17,"door":[-1,0]}},"mainTool":"bridge","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,0,19,1],[1,1,19,1],[1,2,19,1],[1,3,19,1],[1,4,19,1],[1,5,19,1],[1,6,19,1],[1,7,19,1],[1,8,18,1],[1,9,18,1],[1,10,19,1],[1,11,20,1],[1,12,21,1],[1,13,22,1],[1,14,23,1],[1,15,24,1],[1,16,24,1],[1,17,24,1],[1,18,24,1],[1,19,24,1],[1,20,24,1],[1,21,24,1],[1,22,24,1],[1,23,24,1],[1,24,24,1],[1,25,24,1]]},{"name":"east","open":8,"rects":[[24,0,19,1],[24,1,19,1],[24,2,19,1],[24,3,19,1],[24,4,19,1],[24,5,19,1],[24,6,19,1],[24,7,19,1],[24,8,19,1],[24,9,19,1],[25,10,18,1],[26,11,17,1],[27,12,16,1],[28,13,15,1],[29,14,14,1],[30,15,13,1],[31,16,12,1],[31,17,12,1],[31,18,12,1],[31,19,12,1],[31,20,12,1],[31,21,12,1],[31,22,12,1],[31,23,12,1],[31,24,12,1],[31,25,12,1]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"bridge"}]},"ridge":{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","size":[44,26],"terrain":["............................................","............................................","............................................",".....................^^^....................",".....................^^^.........pp.........",".....................^^^.........pp.........",".......pp............^^^....................",".......pp............^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................","..........~~~........^^^....................","..........~~~........^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^...................."],"start":{"house":{"x":8,"y":12,"door":[1,0]},"work":{"x":15,"y":12,"door":[-1,0]}},"mainTool":"tunnel","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,1,19,24]]},{"name":"east","open":10,"rects":[[25,1,18,24]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"tunnel"}]},"sprawl":{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","size":[64,36],"start":{"house":{"x":5,"y":6,"door":[1,0]},"work":{"x":12,"y":6,"door":[-1,0]}},"mainTool":"highway","startRoad":80,"zones":[{"name":"nw","open":1,"rects":[[1,1,20,13]],"houseColours":["amber","pink","violet"],"workColours":["cyan","lime","pink"]},{"name":"ne","open":8,"rects":[[43,1,20,13]],"houseColours":["cyan","lime","amber"],"workColours":["amber","violet","pink"]},{"name":"se","open":15,"rects":[[43,21,20,14]],"houseColours":["violet","amber","cyan"],"workColours":["pink","lime","cyan"]},{"name":"sw","open":22,"rects":[[1,21,20,14]],"houseColours":["lime","pink","violet"],"workColours":["violet","amber","cyan"]}],"triggers":[{"when":"zoneOpens","zone":"ne","give":"highway"},{"when":"zoneOpens","zone":"se","give":"highway"},{"when":"zoneOpens","zone":"sw","give":"highway"},{"when":"zoneOpens","zone":"se","give":"bridge"},{"when":"zoneOpens","zone":"sw","give":"bridge"}],"terrain":["................................................................","................................................................","................................................................","................................................................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","................................................................","................................................................","............................................~~~.................","............................................~~~.................","................................................................","................................................................","................................................................","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","................................................................","................................................................","....................~~~~........................................","....................~~~~........................................","....................~~~~........................................","................................................................","................................................................","................................................................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","................................................................","................................................................","................................................................","................................................................"]}};
 
 // ---- src/render/palette.js ----
 const $m0 = (() => {
@@ -124,7 +124,7 @@ const $m0 = (() => {
   const C = {
     bg: '#0c1020', edgeTile: '#080b16', park: '#0e211e', tree: '#163a31',
     water: '#0a1a35', waterEdge: '#173563', hill: '#141a2c',
-    road: '#232a3e', roadEdge: '#2f3750', rail: '#4a5576',
+    road: '#232a3e', roadEdge: '#2f3750', rail: '#4a5576', fast: '#2e3956', sign: '#ffcf5a',
     hwy: '#2a3248', head: '#fff1c1', tail: '#ff4b3a', body: '#2a3145',
     danger: '#ff5a4e', go: '#5cffa8', text: '#e8ebf7', muted: '#8a92b2', warm: '#fff1c1',
   };
@@ -289,7 +289,11 @@ const $m2 = (() => {
 
   // roads and inventory
   const START_ROAD = 44;
-  const CARD_ROAD = { light: 12, roundabout: 9, bridge: 12, tunnel: 9, highway: 9, road: 15 }; // per weekly card; weeks are 168 s since 24 s days
+  const CARD_ROAD = { light: 12, roundabout: 9, bridge: 12, tunnel: 9, highway: 9, oneway: 9, sign: 9, fast: 9, road: 15 }; // per weekly card (the average; see CARD_ROLL); weeks are 168 s since 24 s days
+  const CARD_ROLL = 1 / 3;        // a card's road rolls base +- a third, middle values likelier (Ethan, 2026-11-25)
+  const CARD_COUNT = { oneway: 6, fast: 6, sign: 2 }; // tools a card gives (others give 1)
+  const FAST_SPEED = 1.4;         // fast lane speed, times V_ROAD
+  const SIGN_LOOK = 1.6;          // tiles: a side road waits while a main-road car is this close to the crossing
   const WEEKLY_ROAD = 5;          // road tiles every Sunday, on top of the card
   const BRIDGE_MAX_WATER = 4;
   const TUNNEL_MAX = 6;
@@ -321,7 +325,7 @@ const $m2 = (() => {
 
   // score
   const COMMUTE_EMA = 20;
-  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, WORK_START_HOUSES, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
+  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, CARD_ROLL, CARD_COUNT, FAST_SPEED, SIGN_LOOK, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, WORK_START_HOUSES, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
 })();
 
 // ---- src/render/render.js ----
@@ -471,7 +475,7 @@ const $m3 = (() => {
     // ---------- roads ----------
     function buildRoads(game) {
       let sig = game.links.length * 7 + game.map.w;
-      for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0)) | 0;
+      for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0) + (l.fast ? 7 : 0) + (l.ow || 0) * 11) | 0;
       if (sig === st.roadSig && st.road) return st.road;
       st.roadSig = sig;
       const W = game.map.w, adj = new Map();
@@ -489,7 +493,30 @@ const $m3 = (() => {
       }
       const rails = [];
       for (const l of game.links) if (l.kind === 'bridge') rails.push(l);
-      st.road = { path, rails };
+      // fast lanes follow the road's own shape: a curve where both roads of a
+      // bend are fast, else straight out from the tile centre
+      const fast = new Path2D(), arrows = [];
+      const lk = new Map();
+      const addL = (a, b, l) => { const k = a[1] * W + a[0]; if (!lk.has(k)) lk.set(k, { x: a[0], y: a[1], n: [] }); lk.get(k).n.push([b, l]); };
+      let anyFast = false;
+      for (const l of game.links) { addL(l.a, l.b, l); addL(l.b, l.a, l); if (l.fast) anyFast = true; }
+      if (anyFast) for (const t of lk.values()) {
+        const c = P(t.x, t.y), mid = (n) => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; };
+        if (t.n.length === 2 && t.n[0][1].fast && t.n[1][1].fast) {
+          const [m0, m1] = [mid(t.n[0][0]), mid(t.n[1][0])];
+          const d0 = [t.n[0][0][0] - t.x, t.n[0][0][1] - t.y], d1 = [t.n[1][0][0] - t.x, t.n[1][0][1] - t.y];
+          fast.moveTo(m0[0], m0[1]);
+          if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) fast.lineTo(m1[0], m1[1]); else fast.quadraticCurveTo(c[0], c[1], m1[0], m1[1]);
+        } else for (const [n, l] of t.n) if (l.fast) { const m = mid(n); fast.moveTo(c[0], c[1]); fast.lineTo(m[0], m[1]); }
+      }
+      // one-way arrows: one in the middle of each one-way link
+      for (const l of game.links) {
+        if (!l.ow) continue;
+        const [p, q] = l.ow === 1 ? [l.a, l.b] : [l.b, l.a];
+        const a = P(p[0], p[1]), b = P(q[0], q[1]), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        arrows.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / len, (b[1] - a[1]) / len]);
+      }
+      st.road = { path, rails, fast: anyFast ? fast : null, arrows };
       return st.road;
     }
 
@@ -512,6 +539,20 @@ const $m3 = (() => {
       drawDriveways(game);
       ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke(r.path);
       ctx.setLineDash([6, 8]); ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke(r.path); ctx.setLineDash([]);
+      // fast lanes: a lighter road with a warm dashed centre line
+      if (r.fast) {
+        ctx.strokeStyle = C.fast; ctx.lineWidth = RW - 3; ctx.stroke(r.fast);
+        ctx.setLineDash([5, 6]); ctx.strokeStyle = 'rgba(255,184,77,.38)'; ctx.lineWidth = 1.3; ctx.stroke(r.fast); ctx.setLineDash([]);
+      }
+      // one-way arrows
+      if (r.arrows.length) {
+        ctx.strokeStyle = 'rgba(232,235,247,.5)'; ctx.lineWidth = 1.8; ctx.beginPath();
+        for (const [x, y, ux, uy] of r.arrows) {
+          const nx = -uy, ny = ux;
+          ctx.moveTo(x - ux * 2.5 + nx * 4, y - uy * 2.5 + ny * 4); ctx.lineTo(x + ux * 2.5, y + uy * 2.5); ctx.lineTo(x - ux * 2.5 - nx * 4, y - uy * 2.5 - ny * 4);
+        }
+        ctx.stroke();
+      }
       // bridge rails (over water only)
       ctx.strokeStyle = C.rail; ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath();
       const m = game.map;
@@ -567,6 +608,32 @@ const $m3 = (() => {
           ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, ox - 5, oy - 5, 10, 10); ctx.globalAlpha = 1;
           ctx.fillStyle = c; ctx.beginPath(); ctx.arc(ox, oy, 2.1, 0, TAU); ctx.fill();
         }
+      }
+      // priority signs: a band along the main road, a give-way line on each side
+      // road (across its lane in), and a small diamond sign in the middle
+      for (const sg of game.signs || []) {
+        const [sx, sy] = P(sg.x, sg.y), arms = [];
+        for (const k of game.links) {
+          const o = k.a[0] === sg.x && k.a[1] === sg.y ? k.b : k.b[0] === sg.x && k.b[1] === sg.y ? k.a : null;
+          if (o) arms.push(LD.findIndex(d => d[0] === Math.sign(o[0] - sg.x) && d[1] === Math.sign(o[1] - sg.y)));
+        }
+        ctx.lineCap = 'butt';
+        for (const i of arms) {
+          if (i < 0) continue;
+          const len = Math.hypot(...LD[i]), ux = LD[i][0] / len, uy = LD[i][1] / len;
+          if (i % 4 === sg.line) {
+            ctx.strokeStyle = 'rgba(255,207,90,.32)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + ux * T * .5, sy + uy * T * .5); ctx.stroke();
+          } else {
+            // the lane coming in is on the right of cars heading to the centre
+            const bx = sx + ux * T * .42, by = sy + uy * T * .42, nx = uy, ny = -ux;
+            ctx.strokeStyle = 'rgba(232,235,247,.55)'; ctx.lineWidth = 2; ctx.setLineDash([2.5, 2]);
+            ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + nx * (RW / 2 - 1), by + ny * (RW / 2 - 1)); ctx.stroke(); ctx.setLineDash([]);
+          }
+        }
+        ctx.lineCap = 'round';
+        ctx.fillStyle = C.sign; ctx.strokeStyle = C.road; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(sx, sy - 4.5); ctx.lineTo(sx + 4.5, sy); ctx.lineTo(sx, sy + 4.5); ctx.lineTo(sx - 4.5, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
       }
     }
 
@@ -952,6 +1019,7 @@ const $m4 = (() => {
     function eraseTarget(g, t) {
       if (hasRoad(g, t)) return t;
       for (const l of g.lights) if (l.x === t[0] && l.y === t[1]) return t;
+      for (const l of g.signs || []) if (l.x === t[0] && l.y === t[1]) return t;
       for (const r of g.roundabouts) if (Math.abs(r.x - t[0]) <= 1 && Math.abs(r.y - t[1]) <= 1) return [r.x, r.y];
       return null;
     }
@@ -1008,9 +1076,13 @@ const $m4 = (() => {
         if (!st) showTip(res.ok ? null : res.reason, sx, sy, 0);
       } else if (tool === 'erase') {
         S.preview = { tool, cells: [t], ok: true }; showTip(null);
-      } else if (tool === 'light' || tool === 'roundabout') {
+      } else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') {
         const res = sim.canAct(g, { type: tool, tile: t }); S.preview = { tool, cells: [t], ok: res.ok };
         showTip(res.ok ? null : res.reason, sx, sy, 0);
+      } else if (PAINT[tool]) {
+        const ok = g.links.some(l => l.kind === 'road' && ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])));
+        S.preview = { tool, cells: [t], ok };
+        if (!st) showTip(ok ? null : 'Drag along a road', sx, sy, 0);
       } else { S.preview = { tool, cells: [t], ok: true }; showTip(null); }
     }
 
@@ -1112,6 +1184,61 @@ const $m4 = (() => {
       st.first = false; st.last = t;
     }
 
+    // ----- paint tools (one-way, fast lane): drag along roads -----
+    // The first road dragged over decides: a plain road gets painted (a one-way
+    // the way the drag goes), a painted one gets cleared; the rest of the drag
+    // does the same. Dragging a one-way the other way round turns it.
+    const PAINT = { oneway: true, fast: true };
+    function linkOf(g, p, q) {
+      for (const l of g.links) {
+        if (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) return l;
+        if (l.b[0] === p[0] && l.b[1] === p[1] && l.a[0] === q[0] && l.a[1] === q[1]) return l;
+      }
+      return null;
+    }
+    // state of a link as the paint action that would bring it back
+    function stateOf(l, p, q, what) {
+      if (what === 'fast') return { from: p, to: q, value: l.fast ? 1 : 0 };
+      if (!l.ow) return { from: p, to: q, value: 0 };
+      const fwd = (l.ow === 1) === (l.a[0] === p[0] && l.a[1] === p[1]);
+      return fwd ? { from: p, to: q, value: 1 } : { from: q, to: p, value: 1 };
+    }
+    function paintLink(g, st, p, q, sx, sy) {
+      const l = linkOf(g, p, q);
+      if (!l) return false;
+      const what = S.tool;
+      if (!st.mode) {
+        const on = what === 'fast' ? !!l.fast : !!l.ow && stateOf(l, p, q, what).from === p;
+        st.mode = on ? 'clear' : 'set';
+      }
+      const before = stateOf(l, p, q, what);
+      const res = sim.act(g, { type: 'paint', what, from: p, to: q, value: st.mode === 'set' ? 1 : 0 });
+      if (res.ok) { st.done.push({ what, ...before }); hooks.build(st.mode === 'set' ? 'tick' : 'untick'); hooks.changed(); showTip(null); }
+      else if (!/^(Already|Not) /.test(res.reason)) showTip(res.reason, sx, sy);
+      return true;
+    }
+    function paintStep(g, st, p, q, sx, sy) {
+      if (paintLink(g, st, p, q, sx, sy)) return;
+      // a diagonal hop of the cursor round a corner: go via the corner tile
+      if (p[0] !== q[0] && p[1] !== q[1]) {
+        for (const m of [[q[0], p[1]], [p[0], q[1]]]) {
+          if (linkOf(g, p, m) && linkOf(g, m, q)) { paintLink(g, st, p, m, sx, sy); paintLink(g, st, m, q, sx, sy); return; }
+        }
+      }
+    }
+    function paintAlong(g, t, sx, sy) {
+      const st = S.stroke, [x0, y0] = st.last;
+      const n = Math.max(Math.abs(t[0] - x0), Math.abs(t[1] - y0));
+      if (!n) return;
+      let prev = st.last;
+      for (let i = 1; i <= n; i++) {
+        const p = [Math.round(x0 + (t[0] - x0) * i / n), Math.round(y0 + (t[1] - y0) * i / n)];
+        paintStep(g, st, prev, p, sx, sy);
+        prev = p;
+      }
+      st.last = t;
+    }
+
     // ----- box clear (erase tool, left drag): everything inside the box goes, all refunded -----
     function boxOf(st) {
       return [Math.min(st.a[0], st.b[0]), Math.min(st.a[1], st.b[1]), Math.max(st.a[0], st.b[0]), Math.max(st.a[1], st.b[1])];
@@ -1161,7 +1288,8 @@ const $m4 = (() => {
       const tool = S.tool;
       if (tool === 'road') S.stroke = { kind: 'road', last: t, tiles: [], did: false, id: e.pointerId };
       else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
-      else if (tool === 'light' || tool === 'roundabout') S.stroke = { kind: 'click', t, id: e.pointerId };
+      else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') S.stroke = { kind: 'click', t, id: e.pointerId };
+      else if (PAINT[tool]) S.stroke = { kind: 'paint', last: t, mode: null, done: [], id: e.pointerId };
       else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };
       setPreview(g, t, sx, sy);
     }
@@ -1176,6 +1304,7 @@ const $m4 = (() => {
       if (st && (st.id === e.pointerId || st.pending)) {
         if (st.kind === 'road') roadAdvance(g, t, sx, sy);
         else if (st.kind === 'erase') eraseAlong(g, t);
+        else if (st.kind === 'paint') paintAlong(g, t, sx, sy);
         else if (st.kind === 'box') { st.b = t; setBoxPreview(g, st); return; }
         else if (st.kind === 'click' && (t[0] !== st.t[0] || t[1] !== st.t[1])) { st.t = t; }
         setPreview(g, t, sx, sy);
@@ -1192,9 +1321,13 @@ const $m4 = (() => {
       const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
       if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
       if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
+      else if (st.kind === 'paint') { if (st.done.length) pushHistory({ type: 'paint', undo: st.done }); }
       else if (st.kind === 'click') {
+        // a sign clicked again turns; undo turns it back
+        const had = S.tool === 'sign' ? (g.signs || []).find(s => s.x === t[0] && s.y === t[1]) : null;
+        const prev = had ? had.line : null;
         const act = { type: S.tool, tile: t }, res = sim.act(g, act);
-        if (res.ok) { pushHistory({ type: S.tool, tile: t }); hooks.changed(); } else showTip(res.reason, sx, sy);
+        if (res.ok) { pushHistory({ type: S.tool, tile: t, prev }); hooks.changed(); } else showTip(res.reason, sx, sy);
       } else if (st.kind === 'line') {
         const b = snapEnd(g, st.a, t);
         if (b[0] === st.a[0] && b[1] === st.a[1] && S.tool === 'highway' && !st.clicked) {
@@ -1248,6 +1381,8 @@ const $m4 = (() => {
         const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
         res = erase([a[0] + dx, a[1] + dy]);
       } else if (h.type === 'light' || h.type === 'roundabout') res = sim.act(g, { type: 'unplace', what: h.type, tile: h.tile });
+      else if (h.type === 'sign') res = h.prev === null || h.prev === undefined ? sim.act(g, { type: 'unplace', what: 'sign', tile: h.tile }) : sim.act(g, { type: 'sign', tile: h.tile, line: h.prev });
+      else if (h.type === 'paint') { for (const u of [...h.undo].reverse()) { const r = sim.act(g, { type: 'paint', ...u }); if (!r.ok) res = r; } }
       else if (h.type === 'highway') res = sim.act(g, { type: 'unplace', what: 'highway', id: h.id });
       else res = { ok: false, reason: "Can't undo that, erase it" };
       if (res.ok) { hooks.build('untick'); hooks.changed(); }
@@ -1261,7 +1396,7 @@ const $m4 = (() => {
       setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
       get preview() { return S.preview; },
       // true while a build stroke (road, bridge, tunnel, highway) is held down
-      get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box'); },
+      get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box' || S.stroke.kind === 'paint'); },
       // a highway start is placed and waits for a click on its end
       get pendingLine() { return !!S.stroke && !!S.stroke.pending; },
       get mouse() { return S.mouse; },
@@ -1366,6 +1501,9 @@ const $m6 = (() => {
     bridge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h20 M2 15h20"/><path d="M5 15c0-3 3-4 7-4s7 1 7 4" stroke-width="1.6"/></svg>',
     tunnel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 20V12a9 9 0 0 1 18 0v8"/><path d="M8 20v-7a4 4 0 0 1 8 0v7" stroke-width="1.6"/></svg>',
     highway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18 L21 7"/><path d="M3 22 L21 11" stroke-width="1.6"/><path d="M7 20v-4 M17 14v-4" stroke-width="1.6"/></svg>',
+    oneway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h16 M14 7l5 5-5 5"/></svg>',
+    sign: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z"/><path d="M12 8.5l3.5 3.5-3.5 3.5-3.5-3.5z" fill="currentColor" stroke="none" opacity=".55"/></svg>',
+    fast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l6 6-6 6 M12 6l6 6-6 6"/></svg>',
     erase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12 M18 6L6 18"/></svg>',
   };
   const CARD = {
@@ -1374,11 +1512,14 @@ const $m6 = (() => {
     bridge: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M4 24h56 M4 40h56"/><path d="M12 40c0-9 8-12 20-12s20 3 20 12" stroke-width="2.5"/><path d="M20 40v-7 M32 40v-12 M44 40v-7" stroke-width="2"/></svg>',
     tunnel: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M8 56V34a24 24 0 0 1 48 0v22"/><path d="M20 56V36a12 12 0 0 1 24 0v20" stroke-width="2.5"/><path d="M32 56v-6 M32 44v-3" stroke-width="2"/></svg>',
     highway: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M6 40 L58 18"/><path d="M6 48 L58 26"/><path d="M14 44v12 M50 29v12" stroke-width="2.5"/></svg>',
+    oneway: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22h52 M6 42h52" stroke-width="2.5" opacity=".5"/><path d="M14 32h32 M38 24l8 8-8 8"/></svg>',
+    sign: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linejoin="round"><path d="M32 6l26 26-26 26L6 32z"/><path d="M32 18l14 14-14 14-14-14z" fill="#fff1c1" opacity=".35" stroke="none"/></svg>',
+    fast: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16l16 16-16 16 M30 16l16 16-16 16"/><path d="M50 22v20" stroke-width="2.5" opacity=".5"/></svg>',
     road: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M14 56 L26 8 M50 56 L38 8"/><path d="M32 14v6 M32 28v6 M32 42v6" stroke-width="2.5"/></svg>',
   };
   const PLAY = '<svg width="10" height="12" viewBox="0 0 10 12"><rect x="1" y="1" width="3" height="10" rx="1" fill="currentColor"/><rect x="6" y="1" width="3" height="10" rx="1" fill="currentColor"/></svg>';
   const GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2"/></svg>';
-  const LABEL = { road: 'Road', light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel', highway: 'Highway', erase: 'Erase' };
+  const LABEL = { road: 'Road', light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel', highway: 'Highway', oneway: 'One-way street', sign: 'Priority sign', fast: 'Fast lane', erase: 'Erase' };
   return { TRAY, CARD, PLAY, GEAR, LABEL };
 })();
 
@@ -1390,7 +1531,7 @@ const $m7 = (() => {
   const dayName = i => DAYS[((i % 7) + 7) % 7];
   function fmtTime(s) { if (!(s > 0)) return '0:00'; s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   const fmtNum = n => Math.round(n || 0).toLocaleString('en-US');
-  const TOOLS = ['road', 'light', 'roundabout', 'bridge', 'tunnel', 'highway'];
+  const TOOLS = ['road', 'light', 'roundabout', 'sign', 'bridge', 'tunnel', 'highway', 'oneway', 'fast'];
 
   // h: { speed(n), tool(name), menu() }
   function createHud(root, h) {
@@ -1486,6 +1627,9 @@ const $m8 = (() => {
     ['Roundabout', 'Click the middle of a crossing. Needs a 3 by 3 area with no buildings. Steady flow for busy junctions.'],
     ['Bridge', 'Drag from land across 1 to 4 tiles of water to land on the other side.'],
     ['Tunnel', 'Drag from land under up to 6 tiles of hill or water. Cars go underground and the surface stays free.'],
+    ['Priority sign', 'Click a crossing. Cars on the road it points along never stop there; the side roads stop and wait for a gap. Click it again to turn it to the other road.'],
+    ['One-way street', 'Drag along a road: cars may then only drive it the way you dragged. Drag the other way to turn it round, or the same way again to make it two-way. Cars must always have a way back, so one-ways go on loops.'],
+    ['Fast lane', 'Drag along a road to make cars drive it faster. Drag over it again to take it off. Good for a long busy stretch.'],
     ['Highway', 'Click where it starts, then click where it ends (or drag): any angle, 4 to 20 tiles. It passes over everything and joins roads only at its two ends. Right click cancels.'],
   ];
   const KEYS = 'Left-drag draws, right-drag erases. With the erase tool (E), drag a box to clear everything inside it. Scroll to zoom, middle-drag or Space-drag to pan. Space pause, 1 2 3 speed, R road, E erase, Ctrl+Z undo, Esc menu.';
@@ -1675,6 +1819,7 @@ const $m11 = (() => {
       zoneTiles: null,
       lightMap: new Map(),
       roundMap: new Set(),
+      signMap: new Map(),
       lightCnt: new Map(),
       byId: new Map(),
       worksByColour: new Map(),
@@ -1723,8 +1868,9 @@ const $m11 = (() => {
       if (!rt.worksByColour.has(w.colour)) rt.worksByColour.set(w.colour, []);
       rt.worksByColour.get(w.colour).push(w);
     }
-    rt.lightMap.clear(); rt.roundMap.clear();
+    rt.lightMap.clear(); rt.roundMap.clear(); rt.signMap.clear();
     for (const l of game.lights) rt.lightMap.set(tkey(l.x, l.y), l);
+    for (const s of game.signs || []) rt.signMap.set(tkey(s.x, s.y), s);
     for (const r of game.roundabouts) rt.roundMap.add(tkey(r.x, r.y));
   }
 
@@ -2260,6 +2406,7 @@ const $m12 = (() => {
     if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
     if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Already has a light');
     if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
+    if (signAt(game, x, y)) return fail('Remove the sign first');
     const n = needItem(game, 'light', 'traffic light');
     if (!n.ok) return n;
     if (commit) {
@@ -2276,6 +2423,7 @@ const $m12 = (() => {
     if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
     if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
     if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Remove the light first');
+    if (signAt(game, x, y)) return fail('Remove the sign first');
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (buildingAt(game, x + dx, y + dy)) return fail('Needs a free 3x3 area');
     }
@@ -2387,6 +2535,132 @@ const $m12 = (() => {
     return OK;
   }
 
+  // ---------- priority sign ----------
+  // A sign on a crossing names one road line (direction % 4, as lights do). Cars
+  // on that line never stop there; cars from the side roads stop and wait for a
+  // gap (traffic.js). Clicking a sign again turns it to the next line.
+  const signAt = (game, x, y) => (game.signs || []).find((s) => s.x === x && s.y === y) || null;
+  function axesAt(game, x, y) {
+    const m = maskAt(game, x, y), cnt = [0, 0, 0, 0];
+    for (let j = 0; j < 8; j++) if (m & (1 << j)) cnt[j % 4]++;
+    return cnt;
+  }
+  // the line a new sign takes: the one with the most arms (the through road)
+  function bestAxis(cnt) { let b = -1; for (let k = 0; k < 4; k++) if (cnt[k] && (b < 0 || cnt[k] > cnt[b])) b = k; return b; }
+  function actSign(game, a, commit) {
+    const [x, y] = a.tile || [];
+    if (!inB(game, x, y)) return fail("Can't build here");
+    if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
+    if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Light already here');
+    if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
+    const cnt = axesAt(game, x, y), s = signAt(game, x, y);
+    if (a.line !== undefined && !(a.line >= 0 && a.line < 4 && cnt[a.line])) return fail('No road that way');
+    if (s) {
+      // turn it to the next road line (free)
+      let line = a.line;
+      if (line === undefined) { line = s.line; for (let k = 1; k <= 4; k++) if (cnt[(s.line + k) % 4]) { line = (s.line + k) % 4; break; } }
+      if (line === s.line) return fail('Only one way to point it');
+      if (commit) s.line = line;
+      return OK;
+    }
+    const n = needItem(game, 'sign', 'priority sign');
+    if (!n.ok) return n;
+    if (commit) {
+      game.inventory.sign--;
+      game.signs.push({ x, y, line: a.line !== undefined ? a.line : bestAxis(cnt) });
+      game.events.push({ type: 'placed', tool: 'sign' });
+    }
+    return OK;
+  }
+
+  // ---------- one-way streets and fast lanes (painted along roads) ----------
+  // l.ow = 1: cars only drive a -> b; -1: only b -> a. l.fast: FAST_SPEED times
+  // the speed. Each painted link uses one tile of the tool; turning a one-way
+  // round is free. A one-way may never leave a car with no way back.
+  function linkAt(game, p, q) {
+    for (const l of game.links) {
+      if (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) return l;
+      if (l.b[0] === p[0] && l.b[1] === p[1] && l.a[0] === q[0] && l.a[1] === q[1]) return l;
+    }
+    return null;
+  }
+  // One-way links that join two groups of tiles cars cannot drive both ways
+  // between (strongly connected components of the tile graph). None means every
+  // tile can reach every tile it is joined to.
+  function trappedLinks(game) {
+    const w = game.map.w, fwd = new Map(), back = new Map();
+    const add = (m, i, j) => { let l = m.get(i); if (!l) { l = []; m.set(i, l); } l.push(j); };
+    const arc = (i, j) => { add(fwd, i, j); add(back, j, i); if (!fwd.has(j)) fwd.set(j, []); if (!back.has(i)) back.set(i, []); };
+    for (const l of game.links) {
+      const ia = l.a[1] * w + l.a[0], ib = l.b[1] * w + l.b[0];
+      if (l.ow !== -1) arc(ia, ib);
+      if (l.ow !== 1) arc(ib, ia);
+    }
+    for (const t of [...game.tunnels, ...game.highways]) {
+      const ia = t.a[1] * w + t.a[0], ib = t.b[1] * w + t.b[0];
+      arc(ia, ib); arc(ib, ia);
+    }
+    // Kosaraju, iterative
+    const seen = new Set(), order = [];
+    for (const r of [...fwd.keys()].sort((x, y) => x - y)) {
+      if (seen.has(r)) continue;
+      seen.add(r);
+      const st = [[r, 0]];
+      while (st.length) {
+        const top = st[st.length - 1], nb = fwd.get(top[0]);
+        if (top[1] < nb.length) { const j = nb[top[1]++]; if (!seen.has(j)) { seen.add(j); st.push([j, 0]); } }
+        else { order.push(top[0]); st.pop(); }
+      }
+    }
+    const comp = new Map();
+    let c = 0;
+    for (let k = order.length - 1; k >= 0; k--) {
+      const r = order[k];
+      if (comp.has(r)) continue;
+      c++; comp.set(r, c);
+      const st = [r];
+      while (st.length) { const i = st.pop(); for (const j of back.get(i) || []) if (!comp.has(j)) { comp.set(j, c); st.push(j); } }
+    }
+    return game.links.filter((l) => l.ow && comp.get(l.a[1] * w + l.a[0]) !== comp.get(l.b[1] * w + l.b[0]));
+  }
+  // after roads are taken away: one-ways that now trap cars turn back into two-way roads (refunded)
+  function fixOneWays(game) {
+    for (let guard = 0; guard < 64; guard++) {
+      const bad = trappedLinks(game);
+      if (!bad.length) return;
+      for (const l of bad) { delete l.ow; game.inventory.oneway = (game.inventory.oneway || 0) + 1; }
+    }
+  }
+  function actPaint(game, a, commit) {
+    const what = a.what;
+    if (what !== 'oneway' && what !== 'fast') return fail('Nothing to do');
+    const p = a.from, q = a.to;
+    if (!p || !q) return fail('Needs a road');
+    const l = linkAt(game, p, q);
+    if (!l) return fail('Needs a road');
+    if (l.kind !== 'road') return fail('Not on a bridge');
+    const name = what === 'oneway' ? 'one-way tiles' : 'fast lane tiles';
+    if (what === 'oneway') {
+      const want = a.value ? (l.a[0] === p[0] && l.a[1] === p[1] ? 1 : -1) : 0, old = l.ow || 0;
+      if (want === old) return fail(want ? 'Already one-way' : 'Not one-way');
+      const cost = (want ? 1 : 0) - (old ? 1 : 0);
+      if (cost > 0 && !(game.inventory.oneway >= 1)) return fail('No ' + name + ' left');
+      if (want) {
+        l.ow = want;
+        const bad = trappedLinks(game).length > 0;
+        if (old) l.ow = old; else delete l.ow;
+        if (bad) return fail('Cars could not get back');
+      }
+      if (commit) { if (want) l.ow = want; else delete l.ow; game.inventory.oneway -= cost; }
+      return OK;
+    }
+    const want = a.value ? 1 : 0, old = l.fast ? 1 : 0;
+    if (want === old) return fail(want ? 'Already a fast lane' : 'Not a fast lane');
+    if (want && !(game.inventory.fast >= 1)) return fail('No ' + name + ' left');
+    if (commit) { if (want) l.fast = 1; else delete l.fast; game.inventory.fast -= want - old; }
+    return OK;
+  }
+
   function actErase(game, a, commit) {
     const [x, y] = a.tile || [];
     if (!inB(game, x, y)) return fail('Nothing to erase');
@@ -2396,7 +2670,8 @@ const $m12 = (() => {
     const rb = game.roundabouts.some((r) => r.x === x && r.y === y);
     const tn = game.tunnels.some((t) => here(t.a) || here(t.b));
     const hw = game.highways.some((t) => here(t.a) || here(t.b));
-    if (!touching && !lt && !rb && !tn && !hw) return fail('Nothing to erase');
+    const sg = !!signAt(game, x, y);
+    if (!touching && !lt && !rb && !tn && !hw && !sg) return fail('Nothing to erase');
     if (!commit) return OK;
 
     const inv = game.inventory;
@@ -2410,13 +2685,20 @@ const $m12 = (() => {
     const keep = [];
     for (const l of game.links) {
       const goes = here(l.a) || here(l.b) || (l.kind === 'bridge' && bridgeIds.has(l.bid));
-      if (goes) { touchTile(l.a); touchTile(l.b); } else keep.push(l);
+      if (goes) {
+        touchTile(l.a); touchTile(l.b);
+        if (l.ow) inv.oneway = (inv.oneway || 0) + 1;
+        if (l.fast) inv.fast = (inv.fast || 0) + 1;
+      } else keep.push(l);
     }
     game.links = keep;
     // tools on this tile
     const lights = game.lights.length;
     game.lights = game.lights.filter((l) => !(l.x === x && l.y === y));
     inv.light += lights - game.lights.length;
+    const sgs = game.signs.length;
+    game.signs = game.signs.filter((s) => !(s.x === x && s.y === y));
+    inv.sign += sgs - game.signs.length;
     const rbs = game.roundabouts.length;
     game.roundabouts = game.roundabouts.filter((r) => !(r.x === x && r.y === y));
     inv.roundabout += rbs - game.roundabouts.length;
@@ -2440,8 +2722,16 @@ const $m12 = (() => {
         const r0 = game.roundabouts.length;
         game.roundabouts = game.roundabouts.filter((r) => !(r.x === tx && r.y === ty));
         inv.roundabout += r0 - game.roundabouts.length;
+        const s0 = game.signs.length;
+        game.signs = game.signs.filter((s) => !(s.x === tx && s.y === ty));
+        inv.sign += s0 - game.signs.length;
+      } else {
+        // a sign whose road line went now points along the busiest one left
+        const s = signAt(game, tx, ty), cnt = s ? axesAt(game, tx, ty) : null;
+        if (s && !cnt[s.line]) s.line = bestAxis(cnt);
       }
     }
+    fixOneWays(game);
     if (game.paid[idxOf(game, x, y)] && maskAt(game, x, y) === 0) { delete game.paid[idxOf(game, x, y)]; inv.road++; }
     return OK;
   }
@@ -2470,7 +2760,13 @@ const $m12 = (() => {
     if (a.what === 'highway') {
       const i = game.highways.findIndex((h) => h.id === a.id);
       if (i < 0) return fail('Nothing to undo');
-      if (commit) { game.highways.splice(i, 1); game.inventory.highway++; }
+      if (commit) { game.highways.splice(i, 1); game.inventory.highway++; fixOneWays(game); }
+      return OK;
+    }
+    if (a.what === 'sign') {
+      const i = game.signs.findIndex((s) => s.x === x && s.y === y);
+      if (i < 0) return fail('Nothing to undo');
+      if (commit) { game.signs.splice(i, 1); game.inventory.sign++; }
       return OK;
     }
     return fail('Nothing to undo');
@@ -2480,6 +2776,7 @@ const $m12 = (() => {
   const ACTIONS = {
     road: actRoad, erase: actErase, light: actLight, roundabout: actRoundabout,
     bridge: actBridge, tunnel: actTunnel, highway: actHighway, unplace: actUnplace,
+    sign: actSign, paint: actPaint,
   };
 
   function runAction(game, action, commit) {
@@ -2497,7 +2794,7 @@ const $m12 = (() => {
     const mkNode = (key, x, y, layer) => {
       let n = nodes.get(key);
       if (!n) {
-        n = { key, x, y, layer, out: [], in: [], round: rt.roundMap.has(key), light: rt.lightMap.get(key) || null };
+        n = { key, x, y, layer, out: [], in: [], round: rt.roundMap.has(key), light: rt.lightMap.get(key) || null, sign: rt.signMap.get(key) || null };
         nodes.set(key, n);
       }
       return n;
@@ -2520,8 +2817,9 @@ const $m12 = (() => {
     }
     for (const l of game.links) {
       const ka = tkey(l.a[0], l.a[1]), kb = tkey(l.b[0], l.b[1]);
-      addEdge(ka, kb, 'link', 'surface', T.V_ROAD, 1);
-      addEdge(kb, ka, 'link', 'surface', T.V_ROAD, 1);
+      const v = l.fast ? T.V_ROAD * T.FAST_SPEED : T.V_ROAD;
+      if (l.ow !== -1) addEdge(ka, kb, 'link', 'surface', v, 1);
+      if (l.ow !== 1) addEdge(kb, ka, 'link', 'surface', v, 1);
     }
     const layer = (list, tag, name, ramp, vmain, lanes) => {
       for (const t of list) {
@@ -2575,19 +2873,25 @@ const $m12 = (() => {
     const o = T.LANE_OFFSET;
     for (const n of nodes.values()) {
       if (n.layer !== 'surface') continue;
-      const outs = n.out.filter((e) => e.kind === 'link');
-      for (const eu of outs) for (const ew of outs) {
-        if (eu === ew || angleDiff(eu.di, ew.di) !== 1) continue;
-        // incoming lane of eu (car heading toward n), outgoing lane of ew
-        const u = [eu.dx, eu.dy], w = [ew.dx, ew.dy], ru = right(u), rw = right(w);
+      // the roads leaving n by direction, with their lane in and lane out (a
+      // one-way street has only one of them)
+      const roads = new Map();
+      const road = (d) => { let r = roads.get(d); if (!r) { r = { d, in: null, out: null }; roads.set(d, r); } return r; };
+      for (const e of n.out) if (e.kind === 'link') road(e.di).out = e;
+      for (const e of n.in) if (e.kind === 'link') road((e.di + 4) % 8).in = e;
+      for (const ru0 of roads.values()) for (const rw0 of roads.values()) {
+        if (ru0 === rw0 || angleDiff(ru0.d, rw0.d) !== 1) continue;
+        // incoming lane of road u (car heading toward n), outgoing lane of road w
+        const ein = ru0.in, ew = rw0.out;
+        if (!ein || !ew) continue;
+        const u = [-ein.dx, -ein.dy], w = [ew.dx, ew.dy], ru = right(u), rw = right(w);
         // s1*u - o*ru = s2*w + o*rw
         const bx = o * (ru[0] + rw[0]), by = o * (ru[1] + rw[1]);
         const det = u[0] * -w[1] - u[1] * -w[0];
         if (Math.abs(det) < 1e-9) continue;
         const s1 = (bx * -w[1] - by * -w[0]) / det, s2 = (u[0] * by - u[1] * bx) / det;
         if (!(s1 > 0 && s2 > 0 && s1 < 1 && s2 < 1)) continue;
-        const ein = edges.get(eu.to + '>' + eu.from), eout = ew;
-        if (!ein) continue;
+        const eout = ew;
         // The waiting car stops before the lanes cross. On a one-tile road that
         // is up to 0.4 into the tile, a hair inside the crossing behind it, which
         // traffic.js lets it release at its stop line (holding both deadlocked).
@@ -2714,7 +3018,7 @@ const $m12 = (() => {
     return d <= 2 ? T.TURN_FACTOR[d] : T.TURN_FACTOR_WIDE;
   }
   function angleIdx(i, j) { return angleDiff(i, j); }
-  return { rebuildAdj, maskAt, bitCount, hasRoad, hasLink, nearDir, rampBits, validateLink, runAction, buildGraph, MV, movePoint, conflicts, moveFactor, angleIdx };
+  return { rebuildAdj, maskAt, bitCount, hasRoad, hasLink, nearDir, rampBits, validateLink, trappedLinks, runAction, buildGraph, MV, movePoint, conflicts, moveFactor, angleIdx };
 })();
 
 // ---- src/sim/path.js ----
@@ -3415,6 +3719,8 @@ const $m16 = (() => {
   }
   function mustStop(node, din, dout) {
     if (din >= 8 || node.light || node.round) return false;
+    // priority sign: the main road never stops, side roads always do
+    if (node.sign) return lineOf(din) !== node.sign.line;
     const n = arms(node);
     if (n < 3 || (node.mp && n <= 3)) return false;
     return n >= 4 || din !== dout;
@@ -3481,10 +3787,36 @@ const $m16 = (() => {
     return best;
   }
 
+  // A car on the main road of a priority sign that is about to reach the
+  // crossing; a side car waits for it unless their paths do not meet.
+  function mainCarComing(rt, node, mv, sameLaneOf) {
+    const line = node.sign.line, g = rt.graph;
+    for (const e of node.in) {
+      if (e.layer !== node.layer || lineOf(e.di) !== line) continue;
+      for (const q of e.q) {
+        for (let i = q.length - 1; i >= 0; i--) {
+          const o = q[i];
+          const d = e.len - stopTo(e) - o.s;
+          if (d > T.SIGN_LOOK) break;
+          if (getRes(o, node.key) || o.v < 0.2) continue;
+          const nx = o.rt.length ? g.edges.get(o.rt[0]) : null;
+          const om = e.di * 9 + (nx ? nx.di : 8);
+          if (conflicts(node, mv, om, sameLaneOf(e.id, o.ln))) return o;
+        }
+      }
+    }
+    return null;
+  }
+
   function arbitrate(game, rt, key, list, newCars) {
     const g = rt.graph, step = game.time.step;
     const node = g.nodes.get(key);
-    const order = orderRequests(node, list);
+    let order = orderRequests(node, list);
+    // priority sign: main road requests (and anti-gridlock priority) go first
+    if (node.sign) {
+      const first = (rq) => rq.prio || (rq.din < 8 && lineOf(rq.din) === node.sign.line);
+      order = [...order.filter(first), ...order.filter((rq) => !first(rq))];
+    }
     let holders = rt.res.get(key);
     if (!holders) { holders = []; }
     const pend = [];
@@ -3512,6 +3844,13 @@ const $m16 = (() => {
         for (const p of pend) if (conflicts(node, rq.mv, p.mv, sameLane(rq, p.edgeId, p.ln))) { ok = false; blockers.push(p.car.id); }
       }
       let roomBlock = false;
+      // priority sign: a side car (or one leaving a door here) waits for a gap in
+      // the main road's traffic. Not a pending request, so main cars that come
+      // after it are never held up by it.
+      if (ok && !prio && node.sign && (rq.din >= 8 || lineOf(rq.din) !== node.sign.line)) {
+        const o = mainCarComing(rt, node, rq.mv, (eid, ln) => sameLane(rq, eid, ln));
+        if (o) { ok = false; roomBlock = true; blockers.push(o.id); }
+      }
       // A highway's outer lane joins the inner lane's line as it enters the
       // crossing; it waits while an inner-lane car is beside it or waiting ahead
       // (B-3). Not a pending request, so the inner car is never held up by it.
@@ -3876,10 +4215,11 @@ const $m16 = (() => {
       if (!e) continue;
       const [px, py] = lanePos(rt, c);
       let layer = e.layer;
-      // Two highways that cross are a flyover: each highway is its own level.
-      if (layer === 'highway' && e.kind === 'main') {
-        const m = /^H(\d+)/.exec(String(c.e));
-        if (m) layer = 'highway' + m[1];
+      // Two highways that cross are a flyover, two tunnels that cross are at
+      // different depths: each highway and each tunnel is its own level.
+      if ((layer === 'highway' || layer === 'tunnel') && e.kind === 'main') {
+        const m = /^([HT])(\d+)/.exec(String(c.e));
+        if (m) layer = layer + m[2];
       }
       if (e.kind === 'ramp') {
         const surfaceEnd = g.nodes.get(e.from).layer === 'surface';
@@ -3925,11 +4265,13 @@ const $m17 = (() => {
 
   const NAMES = {
     light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel',
-    highway: 'Highway', road: 'Road pack',
+    highway: 'Highway', oneway: 'One-way street', sign: 'Priority sign', fast: 'Fast lane', road: 'Road pack',
   };
   const LOWER = {
     light: 'traffic light', roundabout: 'roundabout', bridge: 'bridge', tunnel: 'tunnel', highway: 'highway',
+    oneway: 'one-way tile', sign: 'priority sign', fast: 'fast lane tile',
   };
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
   // Tools that may show up on this map (without the road pack).
   function poolFor(def, terrain) {
@@ -3939,18 +4281,30 @@ const $m17 = (() => {
     const pool = ['light', 'roundabout', 'highway'];
     if (water) pool.push('bridge');
     if (hill || water) pool.push('tunnel');
+    pool.push('oneway', 'sign', 'fast');
     return pool;
   }
 
-  function makeCard(tool) {
+  // A card's road rolls around the base (two small dice, so middle values are
+  // likelier; the average stays the base). Without an rng it is the base.
+  function rollRoad(base, rng) {
+    if (!rng || !base) return base;
+    const span = base * T.CARD_ROLL;
+    return Math.max(1, base + Math.round((rnd(rng) + rnd(rng) - 1) * span));
+  }
+
+  function makeCard(tool, rng) {
     if (tool === 'road') {
-      return { tool: 'road', road: T.CARD_ROAD.road, title: NAMES.road, give: '+' + T.CARD_ROAD.road + ' road', downside: null };
+      const road = rollRoad(T.CARD_ROAD.road, rng);
+      return { tool: 'road', road, title: NAMES.road, give: '+' + road + ' road', downside: null };
     }
-    const road = T.CARD_ROAD[tool];
-    const give = tool === 'highway'
-      ? 'Highway with 2 ramps' + (road ? ' + ' + road + ' road' : '')
-      : '1 ' + LOWER[tool] + (road ? ' + ' + road + ' road' : '');
-    return { tool, road, title: NAMES[tool], give, downside: null };
+    const road = rollRoad(T.CARD_ROAD[tool], rng);
+    const n = T.CARD_COUNT[tool] || 1;
+    const what = tool === 'highway' ? 'Highway with 2 ramps' : plural(n, LOWER[tool]);
+    const give = what + (road ? ' + ' + road + ' road' : '');
+    const card = { tool, road, title: NAMES[tool], give, downside: null };
+    if (n !== 1) card.n = n;
+    return card;
   }
 
   function downsideA() {
@@ -3970,7 +4324,7 @@ const $m17 = (() => {
     }
     return {
       tool: tools[0], tools, road: 0, title: 'Double tools',
-      give: tools.map((t) => '1 ' + LOWER[t]).join(' + '),
+      give: tools.map((t) => plural(T.CARD_COUNT[t] || 1, LOWER[t])).join(' + '),
       downside: 'The next ' + T.DOWNSIDE_B_BUILDINGS + ' buildings appear at once', kind: 'B',
     };
   }
@@ -3990,7 +4344,7 @@ const $m17 = (() => {
       while (k < rest.length - 1 && x >= wts[k]) { x -= wts[k]; k++; }
       chosen.push(rest[k]);
     }
-    let cards = chosen.map(makeCard);
+    let cards = chosen.map((t) => makeCard(t, game.rng));
     // at most one downside card per offer; never replaces a card a trigger asked for
     if (rnd(game.rng) < T.DOWNSIDE_CHANCE && cards.length > forcedCount) {
       const slot = forcedCount + rint(game.rng, cards.length - forcedCount);
@@ -4013,13 +4367,13 @@ const $m17 = (() => {
   function applyPick(game, index) {
     const card = game.offer[index];
     game.inventory.road += card.road || 0;
-    if (card.tools) for (const t of card.tools) game.inventory[t]++;
-    else if (card.tool !== 'road') game.inventory[card.tool]++;
+    if (card.tools) for (const t of card.tools) game.inventory[t] = (game.inventory[t] || 0) + (T.CARD_COUNT[t] || 1);
+    else if (card.tool !== 'road') game.inventory[card.tool] = (game.inventory[card.tool] || 0) + (card.n || 1);
     game.offer = null;
     if (card.kind === 'A') game.boostUntil = game.time.day + T.DOWNSIDE_A_DAYS - 1;
     if (card.kind === 'B') spawnAhead(game, T.DOWNSIDE_B_BUILDINGS);
   }
-  return { poolFor, makeCard, openOffer, checkPick, applyPick };
+  return { poolFor, rollRoad, makeCard, openOffer, checkPick, applyPick };
 })();
 
 // ---- src/sim/game.js ----
@@ -4037,6 +4391,9 @@ const $m18 = (() => {
   const STEP_MS = T.STEP_MS;
 
   function initRuntime(game) {
+    // saves from before the one-way, sign and fast lane tools (2026-11-25)
+    for (const k of ['oneway', 'sign', 'fast']) if (!(game.inventory[k] >= 0)) game.inventory[k] = 0;
+    if (!game.signs) game.signs = [];
     setRT(game, makeRT());
     rebuildIndex(game);
     rebuildAdj(game);
@@ -4066,9 +4423,9 @@ const $m18 = (() => {
         triggers: JSON.parse(JSON.stringify(map.triggers || [])),
         pool: map.pool ? map.pool.slice() : null,
       },
-      links: [], tunnels: [], highways: [], bridges: [], lights: [], roundabouts: [],
+      links: [], tunnels: [], highways: [], bridges: [], lights: [], roundabouts: [], signs: [],
       houses: [], works: [], cars: [], launch: [],
-      inventory: { road: map.startRoad !== undefined ? map.startRoad : T.START_ROAD, light: 0, roundabout: 0, bridge: 0, tunnel: 0, highway: 0 },
+      inventory: { road: map.startRoad !== undefined ? map.startRoad : T.START_ROAD, light: 0, roundabout: 0, bridge: 0, tunnel: 0, highway: 0, oneway: 0, sign: 0, fast: 0 },
       offer: null,
       score: 0, trips: 0, avgCommute: 0, tripSum: 0,
       over: null,

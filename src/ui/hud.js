@@ -4,7 +4,7 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 export const dayName = i => DAYS[((i % 7) + 7) % 7];
 export function fmtTime(s) { if (!(s > 0)) return '0:00'; s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 export const fmtNum = n => Math.round(n || 0).toLocaleString('en-US');
-const TOOLS = ['road', 'light', 'roundabout', 'bridge', 'tunnel', 'highway'];
+const TOOLS = ['road', 'light', 'roundabout', 'sign', 'bridge', 'tunnel', 'highway', 'oneway', 'fast'];
 
 // h: { speed(n), tool(name), menu() }
 export function createHud(root, h) {

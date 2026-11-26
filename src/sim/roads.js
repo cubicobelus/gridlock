@@ -155,6 +155,7 @@ function actLight(game, a, commit) {
   if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
   if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Already has a light');
   if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
+  if (signAt(game, x, y)) return fail('Remove the sign first');
   const n = needItem(game, 'light', 'traffic light');
   if (!n.ok) return n;
   if (commit) {
@@ -171,6 +172,7 @@ function actRoundabout(game, a, commit) {
   if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
   if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
   if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Remove the light first');
+  if (signAt(game, x, y)) return fail('Remove the sign first');
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
     if (buildingAt(game, x + dx, y + dy)) return fail('Needs a free 3x3 area');
   }
@@ -282,6 +284,132 @@ function actHighway(game, a, commit) {
   return OK;
 }
 
+// ---------- priority sign ----------
+// A sign on a crossing names one road line (direction % 4, as lights do). Cars
+// on that line never stop there; cars from the side roads stop and wait for a
+// gap (traffic.js). Clicking a sign again turns it to the next line.
+const signAt = (game, x, y) => (game.signs || []).find((s) => s.x === x && s.y === y) || null;
+function axesAt(game, x, y) {
+  const m = maskAt(game, x, y), cnt = [0, 0, 0, 0];
+  for (let j = 0; j < 8; j++) if (m & (1 << j)) cnt[j % 4]++;
+  return cnt;
+}
+// the line a new sign takes: the one with the most arms (the through road)
+function bestAxis(cnt) { let b = -1; for (let k = 0; k < 4; k++) if (cnt[k] && (b < 0 || cnt[k] > cnt[b])) b = k; return b; }
+function actSign(game, a, commit) {
+  const [x, y] = a.tile || [];
+  if (!inB(game, x, y)) return fail("Can't build here");
+  if (bitCount(maskAt(game, x, y)) < 3) return fail('Needs a crossing of 3 roads');
+  if (game.lights.some((l) => l.x === x && l.y === y)) return fail('Light already here');
+  if (game.roundabouts.some((r) => r.x === x && r.y === y)) return fail('Roundabout already here');
+  const cnt = axesAt(game, x, y), s = signAt(game, x, y);
+  if (a.line !== undefined && !(a.line >= 0 && a.line < 4 && cnt[a.line])) return fail('No road that way');
+  if (s) {
+    // turn it to the next road line (free)
+    let line = a.line;
+    if (line === undefined) { line = s.line; for (let k = 1; k <= 4; k++) if (cnt[(s.line + k) % 4]) { line = (s.line + k) % 4; break; } }
+    if (line === s.line) return fail('Only one way to point it');
+    if (commit) s.line = line;
+    return OK;
+  }
+  const n = needItem(game, 'sign', 'priority sign');
+  if (!n.ok) return n;
+  if (commit) {
+    game.inventory.sign--;
+    game.signs.push({ x, y, line: a.line !== undefined ? a.line : bestAxis(cnt) });
+    game.events.push({ type: 'placed', tool: 'sign' });
+  }
+  return OK;
+}
+
+// ---------- one-way streets and fast lanes (painted along roads) ----------
+// l.ow = 1: cars only drive a -> b; -1: only b -> a. l.fast: FAST_SPEED times
+// the speed. Each painted link uses one tile of the tool; turning a one-way
+// round is free. A one-way may never leave a car with no way back.
+function linkAt(game, p, q) {
+  for (const l of game.links) {
+    if (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) return l;
+    if (l.b[0] === p[0] && l.b[1] === p[1] && l.a[0] === q[0] && l.a[1] === q[1]) return l;
+  }
+  return null;
+}
+// One-way links that join two groups of tiles cars cannot drive both ways
+// between (strongly connected components of the tile graph). None means every
+// tile can reach every tile it is joined to.
+export function trappedLinks(game) {
+  const w = game.map.w, fwd = new Map(), back = new Map();
+  const add = (m, i, j) => { let l = m.get(i); if (!l) { l = []; m.set(i, l); } l.push(j); };
+  const arc = (i, j) => { add(fwd, i, j); add(back, j, i); if (!fwd.has(j)) fwd.set(j, []); if (!back.has(i)) back.set(i, []); };
+  for (const l of game.links) {
+    const ia = l.a[1] * w + l.a[0], ib = l.b[1] * w + l.b[0];
+    if (l.ow !== -1) arc(ia, ib);
+    if (l.ow !== 1) arc(ib, ia);
+  }
+  for (const t of [...game.tunnels, ...game.highways]) {
+    const ia = t.a[1] * w + t.a[0], ib = t.b[1] * w + t.b[0];
+    arc(ia, ib); arc(ib, ia);
+  }
+  // Kosaraju, iterative
+  const seen = new Set(), order = [];
+  for (const r of [...fwd.keys()].sort((x, y) => x - y)) {
+    if (seen.has(r)) continue;
+    seen.add(r);
+    const st = [[r, 0]];
+    while (st.length) {
+      const top = st[st.length - 1], nb = fwd.get(top[0]);
+      if (top[1] < nb.length) { const j = nb[top[1]++]; if (!seen.has(j)) { seen.add(j); st.push([j, 0]); } }
+      else { order.push(top[0]); st.pop(); }
+    }
+  }
+  const comp = new Map();
+  let c = 0;
+  for (let k = order.length - 1; k >= 0; k--) {
+    const r = order[k];
+    if (comp.has(r)) continue;
+    c++; comp.set(r, c);
+    const st = [r];
+    while (st.length) { const i = st.pop(); for (const j of back.get(i) || []) if (!comp.has(j)) { comp.set(j, c); st.push(j); } }
+  }
+  return game.links.filter((l) => l.ow && comp.get(l.a[1] * w + l.a[0]) !== comp.get(l.b[1] * w + l.b[0]));
+}
+// after roads are taken away: one-ways that now trap cars turn back into two-way roads (refunded)
+function fixOneWays(game) {
+  for (let guard = 0; guard < 64; guard++) {
+    const bad = trappedLinks(game);
+    if (!bad.length) return;
+    for (const l of bad) { delete l.ow; game.inventory.oneway = (game.inventory.oneway || 0) + 1; }
+  }
+}
+function actPaint(game, a, commit) {
+  const what = a.what;
+  if (what !== 'oneway' && what !== 'fast') return fail('Nothing to do');
+  const p = a.from, q = a.to;
+  if (!p || !q) return fail('Needs a road');
+  const l = linkAt(game, p, q);
+  if (!l) return fail('Needs a road');
+  if (l.kind !== 'road') return fail('Not on a bridge');
+  const name = what === 'oneway' ? 'one-way tiles' : 'fast lane tiles';
+  if (what === 'oneway') {
+    const want = a.value ? (l.a[0] === p[0] && l.a[1] === p[1] ? 1 : -1) : 0, old = l.ow || 0;
+    if (want === old) return fail(want ? 'Already one-way' : 'Not one-way');
+    const cost = (want ? 1 : 0) - (old ? 1 : 0);
+    if (cost > 0 && !(game.inventory.oneway >= 1)) return fail('No ' + name + ' left');
+    if (want) {
+      l.ow = want;
+      const bad = trappedLinks(game).length > 0;
+      if (old) l.ow = old; else delete l.ow;
+      if (bad) return fail('Cars could not get back');
+    }
+    if (commit) { if (want) l.ow = want; else delete l.ow; game.inventory.oneway -= cost; }
+    return OK;
+  }
+  const want = a.value ? 1 : 0, old = l.fast ? 1 : 0;
+  if (want === old) return fail(want ? 'Already a fast lane' : 'Not a fast lane');
+  if (want && !(game.inventory.fast >= 1)) return fail('No ' + name + ' left');
+  if (commit) { if (want) l.fast = 1; else delete l.fast; game.inventory.fast -= want - old; }
+  return OK;
+}
+
 function actErase(game, a, commit) {
   const [x, y] = a.tile || [];
   if (!inB(game, x, y)) return fail('Nothing to erase');
@@ -291,7 +419,8 @@ function actErase(game, a, commit) {
   const rb = game.roundabouts.some((r) => r.x === x && r.y === y);
   const tn = game.tunnels.some((t) => here(t.a) || here(t.b));
   const hw = game.highways.some((t) => here(t.a) || here(t.b));
-  if (!touching && !lt && !rb && !tn && !hw) return fail('Nothing to erase');
+  const sg = !!signAt(game, x, y);
+  if (!touching && !lt && !rb && !tn && !hw && !sg) return fail('Nothing to erase');
   if (!commit) return OK;
 
   const inv = game.inventory;
@@ -305,13 +434,20 @@ function actErase(game, a, commit) {
   const keep = [];
   for (const l of game.links) {
     const goes = here(l.a) || here(l.b) || (l.kind === 'bridge' && bridgeIds.has(l.bid));
-    if (goes) { touchTile(l.a); touchTile(l.b); } else keep.push(l);
+    if (goes) {
+      touchTile(l.a); touchTile(l.b);
+      if (l.ow) inv.oneway = (inv.oneway || 0) + 1;
+      if (l.fast) inv.fast = (inv.fast || 0) + 1;
+    } else keep.push(l);
   }
   game.links = keep;
   // tools on this tile
   const lights = game.lights.length;
   game.lights = game.lights.filter((l) => !(l.x === x && l.y === y));
   inv.light += lights - game.lights.length;
+  const sgs = game.signs.length;
+  game.signs = game.signs.filter((s) => !(s.x === x && s.y === y));
+  inv.sign += sgs - game.signs.length;
   const rbs = game.roundabouts.length;
   game.roundabouts = game.roundabouts.filter((r) => !(r.x === x && r.y === y));
   inv.roundabout += rbs - game.roundabouts.length;
@@ -335,8 +471,16 @@ function actErase(game, a, commit) {
       const r0 = game.roundabouts.length;
       game.roundabouts = game.roundabouts.filter((r) => !(r.x === tx && r.y === ty));
       inv.roundabout += r0 - game.roundabouts.length;
+      const s0 = game.signs.length;
+      game.signs = game.signs.filter((s) => !(s.x === tx && s.y === ty));
+      inv.sign += s0 - game.signs.length;
+    } else {
+      // a sign whose road line went now points along the busiest one left
+      const s = signAt(game, tx, ty), cnt = s ? axesAt(game, tx, ty) : null;
+      if (s && !cnt[s.line]) s.line = bestAxis(cnt);
     }
   }
+  fixOneWays(game);
   if (game.paid[idxOf(game, x, y)] && maskAt(game, x, y) === 0) { delete game.paid[idxOf(game, x, y)]; inv.road++; }
   return OK;
 }
@@ -365,7 +509,13 @@ function actUnplace(game, a, commit) {
   if (a.what === 'highway') {
     const i = game.highways.findIndex((h) => h.id === a.id);
     if (i < 0) return fail('Nothing to undo');
-    if (commit) { game.highways.splice(i, 1); game.inventory.highway++; }
+    if (commit) { game.highways.splice(i, 1); game.inventory.highway++; fixOneWays(game); }
+    return OK;
+  }
+  if (a.what === 'sign') {
+    const i = game.signs.findIndex((s) => s.x === x && s.y === y);
+    if (i < 0) return fail('Nothing to undo');
+    if (commit) { game.signs.splice(i, 1); game.inventory.sign++; }
     return OK;
   }
   return fail('Nothing to undo');
@@ -375,6 +525,7 @@ const rt = (game) => RT(game);
 const ACTIONS = {
   road: actRoad, erase: actErase, light: actLight, roundabout: actRoundabout,
   bridge: actBridge, tunnel: actTunnel, highway: actHighway, unplace: actUnplace,
+  sign: actSign, paint: actPaint,
 };
 
 export function runAction(game, action, commit) {
@@ -392,7 +543,7 @@ export function buildGraph(game) {
   const mkNode = (key, x, y, layer) => {
     let n = nodes.get(key);
     if (!n) {
-      n = { key, x, y, layer, out: [], in: [], round: rt.roundMap.has(key), light: rt.lightMap.get(key) || null };
+      n = { key, x, y, layer, out: [], in: [], round: rt.roundMap.has(key), light: rt.lightMap.get(key) || null, sign: rt.signMap.get(key) || null };
       nodes.set(key, n);
     }
     return n;
@@ -415,8 +566,9 @@ export function buildGraph(game) {
   }
   for (const l of game.links) {
     const ka = tkey(l.a[0], l.a[1]), kb = tkey(l.b[0], l.b[1]);
-    addEdge(ka, kb, 'link', 'surface', T.V_ROAD, 1);
-    addEdge(kb, ka, 'link', 'surface', T.V_ROAD, 1);
+    const v = l.fast ? T.V_ROAD * T.FAST_SPEED : T.V_ROAD;
+    if (l.ow !== -1) addEdge(ka, kb, 'link', 'surface', v, 1);
+    if (l.ow !== 1) addEdge(kb, ka, 'link', 'surface', v, 1);
   }
   const layer = (list, tag, name, ramp, vmain, lanes) => {
     for (const t of list) {
@@ -470,19 +622,25 @@ function markMerges(nodes, edges) {
   const o = T.LANE_OFFSET;
   for (const n of nodes.values()) {
     if (n.layer !== 'surface') continue;
-    const outs = n.out.filter((e) => e.kind === 'link');
-    for (const eu of outs) for (const ew of outs) {
-      if (eu === ew || angleDiff(eu.di, ew.di) !== 1) continue;
-      // incoming lane of eu (car heading toward n), outgoing lane of ew
-      const u = [eu.dx, eu.dy], w = [ew.dx, ew.dy], ru = right(u), rw = right(w);
+    // the roads leaving n by direction, with their lane in and lane out (a
+    // one-way street has only one of them)
+    const roads = new Map();
+    const road = (d) => { let r = roads.get(d); if (!r) { r = { d, in: null, out: null }; roads.set(d, r); } return r; };
+    for (const e of n.out) if (e.kind === 'link') road(e.di).out = e;
+    for (const e of n.in) if (e.kind === 'link') road((e.di + 4) % 8).in = e;
+    for (const ru0 of roads.values()) for (const rw0 of roads.values()) {
+      if (ru0 === rw0 || angleDiff(ru0.d, rw0.d) !== 1) continue;
+      // incoming lane of road u (car heading toward n), outgoing lane of road w
+      const ein = ru0.in, ew = rw0.out;
+      if (!ein || !ew) continue;
+      const u = [-ein.dx, -ein.dy], w = [ew.dx, ew.dy], ru = right(u), rw = right(w);
       // s1*u - o*ru = s2*w + o*rw
       const bx = o * (ru[0] + rw[0]), by = o * (ru[1] + rw[1]);
       const det = u[0] * -w[1] - u[1] * -w[0];
       if (Math.abs(det) < 1e-9) continue;
       const s1 = (bx * -w[1] - by * -w[0]) / det, s2 = (u[0] * by - u[1] * bx) / det;
       if (!(s1 > 0 && s2 > 0 && s1 < 1 && s2 < 1)) continue;
-      const ein = edges.get(eu.to + '>' + eu.from), eout = ew;
-      if (!ein) continue;
+      const eout = ew;
       // The waiting car stops before the lanes cross. On a one-tile road that
       // is up to 0.4 into the tile, a hair inside the crossing behind it, which
       // traffic.js lets it release at its stop line (holding both deadlocked).

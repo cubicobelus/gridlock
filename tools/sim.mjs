@@ -144,8 +144,8 @@ function tilesOfComp(game, comp) {
 function doorKey(b) { const [x, y] = doorTile(b); return tkey(x, y); }
 
 const PRIORITY = {
-  greedy: ['bridge', 'tunnel', 'highway', 'roundabout', 'light', 'road'],
-  cautious: ['light', 'roundabout', 'bridge', 'tunnel', 'highway', 'road'],
+  greedy: ['bridge', 'tunnel', 'highway', 'roundabout', 'light', 'sign', 'road'],
+  cautious: ['light', 'roundabout', 'sign', 'bridge', 'tunnel', 'highway', 'road'],
   'highway-heavy': ['highway', 'bridge', 'tunnel', 'road', 'roundabout', 'light'],
   'no-tools': [],
 };
@@ -361,12 +361,12 @@ function shortcutHighway(game, pl) {
 
 function crossingTools(game, pl) {
   const inv = game.inventory;
-  if (!inv.light && !inv.roundabout) return;
+  if (!inv.light && !inv.roundabout && !inv.sign) return;
   const rt = RT(game), g = rt.graph;
   const thr = pl.strategy === 'cautious' ? 0.9 : 0.25;
   const list = [];
   for (const n of g.nodes.values()) {
-    if (n.layer !== 'surface' || n.in.length < 3 || n.light || n.round) continue;
+    if (n.layer !== 'surface' || n.in.length < 3 || n.light || n.round || n.sign) continue;
     let sc = 0;
     for (const e of n.in) sc += game.waitSnap[e.id] || game.edgeWait[e.id] || 0;
     if (sc >= thr) list.push([sc, n]);
@@ -375,8 +375,15 @@ function crossingTools(game, pl) {
   for (const [, n] of list) {
     const tile = [n.x, n.y];
     if (inv.roundabout > 0 && canAct(game, { type: 'roundabout', tile }).ok) { act(game, { type: 'roundabout', tile }); continue; }
-    if (inv.light > 0) act(game, { type: 'light', tile });
-    if (!inv.light && !inv.roundabout) break;
+    if (inv.light > 0) { act(game, { type: 'light', tile }); continue; }
+    // a priority sign along the busier road line
+    if (inv.sign > 0) {
+      const w = [0, 0, 0, 0];
+      for (const e of n.in) w[e.di % 4] += (game.waitSnap[e.id] || game.edgeWait[e.id] || 0) + 0.01;
+      const line = w.indexOf(Math.max(...w));
+      if (!act(game, { type: 'sign', tile, line }).ok) act(game, { type: 'sign', tile });
+    }
+    if (!inv.light && !inv.roundabout && !inv.sign) break;
   }
 }
 

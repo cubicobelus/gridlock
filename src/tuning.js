@@ -78,7 +78,11 @@ export const GRIDLOCK_LOOP_S = 5;
 
 // roads and inventory
 export const START_ROAD = 44;
-export const CARD_ROAD = { light: 12, roundabout: 9, bridge: 12, tunnel: 9, highway: 9, road: 15 }; // per weekly card; weeks are 168 s since 24 s days
+export const CARD_ROAD = { light: 12, roundabout: 9, bridge: 12, tunnel: 9, highway: 9, oneway: 9, sign: 9, fast: 9, road: 15 }; // per weekly card (the average; see CARD_ROLL); weeks are 168 s since 24 s days
+export const CARD_ROLL = 1 / 3;        // a card's road rolls base +- a third, middle values likelier (Ethan, 2026-11-25)
+export const CARD_COUNT = { oneway: 6, fast: 6, sign: 2 }; // tools a card gives (others give 1)
+export const FAST_SPEED = 1.4;         // fast lane speed, times V_ROAD
+export const SIGN_LOOK = 1.6;          // tiles: a side road waits while a main-road car is this close to the crossing
 export const WEEKLY_ROAD = 5;          // road tiles every Sunday, on top of the card
 export const BRIDGE_MAX_WATER = 4;
 export const TUNNEL_MAX = 6;

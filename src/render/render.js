@@ -143,7 +143,7 @@ export function createRenderer(canvas) {
   // ---------- roads ----------
   function buildRoads(game) {
     let sig = game.links.length * 7 + game.map.w;
-    for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0)) | 0;
+    for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0) + (l.fast ? 7 : 0) + (l.ow || 0) * 11) | 0;
     if (sig === st.roadSig && st.road) return st.road;
     st.roadSig = sig;
     const W = game.map.w, adj = new Map();
@@ -161,7 +161,30 @@ export function createRenderer(canvas) {
     }
     const rails = [];
     for (const l of game.links) if (l.kind === 'bridge') rails.push(l);
-    st.road = { path, rails };
+    // fast lanes follow the road's own shape: a curve where both roads of a
+    // bend are fast, else straight out from the tile centre
+    const fast = new Path2D(), arrows = [];
+    const lk = new Map();
+    const addL = (a, b, l) => { const k = a[1] * W + a[0]; if (!lk.has(k)) lk.set(k, { x: a[0], y: a[1], n: [] }); lk.get(k).n.push([b, l]); };
+    let anyFast = false;
+    for (const l of game.links) { addL(l.a, l.b, l); addL(l.b, l.a, l); if (l.fast) anyFast = true; }
+    if (anyFast) for (const t of lk.values()) {
+      const c = P(t.x, t.y), mid = (n) => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; };
+      if (t.n.length === 2 && t.n[0][1].fast && t.n[1][1].fast) {
+        const [m0, m1] = [mid(t.n[0][0]), mid(t.n[1][0])];
+        const d0 = [t.n[0][0][0] - t.x, t.n[0][0][1] - t.y], d1 = [t.n[1][0][0] - t.x, t.n[1][0][1] - t.y];
+        fast.moveTo(m0[0], m0[1]);
+        if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) fast.lineTo(m1[0], m1[1]); else fast.quadraticCurveTo(c[0], c[1], m1[0], m1[1]);
+      } else for (const [n, l] of t.n) if (l.fast) { const m = mid(n); fast.moveTo(c[0], c[1]); fast.lineTo(m[0], m[1]); }
+    }
+    // one-way arrows: one in the middle of each one-way link
+    for (const l of game.links) {
+      if (!l.ow) continue;
+      const [p, q] = l.ow === 1 ? [l.a, l.b] : [l.b, l.a];
+      const a = P(p[0], p[1]), b = P(q[0], q[1]), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      arrows.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / len, (b[1] - a[1]) / len]);
+    }
+    st.road = { path, rails, fast: anyFast ? fast : null, arrows };
     return st.road;
   }
 
@@ -184,6 +207,20 @@ export function createRenderer(canvas) {
     drawDriveways(game);
     ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke(r.path);
     ctx.setLineDash([6, 8]); ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke(r.path); ctx.setLineDash([]);
+    // fast lanes: a lighter road with a warm dashed centre line
+    if (r.fast) {
+      ctx.strokeStyle = C.fast; ctx.lineWidth = RW - 3; ctx.stroke(r.fast);
+      ctx.setLineDash([5, 6]); ctx.strokeStyle = 'rgba(255,184,77,.38)'; ctx.lineWidth = 1.3; ctx.stroke(r.fast); ctx.setLineDash([]);
+    }
+    // one-way arrows
+    if (r.arrows.length) {
+      ctx.strokeStyle = 'rgba(232,235,247,.5)'; ctx.lineWidth = 1.8; ctx.beginPath();
+      for (const [x, y, ux, uy] of r.arrows) {
+        const nx = -uy, ny = ux;
+        ctx.moveTo(x - ux * 2.5 + nx * 4, y - uy * 2.5 + ny * 4); ctx.lineTo(x + ux * 2.5, y + uy * 2.5); ctx.lineTo(x - ux * 2.5 - nx * 4, y - uy * 2.5 - ny * 4);
+      }
+      ctx.stroke();
+    }
     // bridge rails (over water only)
     ctx.strokeStyle = C.rail; ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath();
     const m = game.map;
@@ -239,6 +276,32 @@ export function createRenderer(canvas) {
         ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, ox - 5, oy - 5, 10, 10); ctx.globalAlpha = 1;
         ctx.fillStyle = c; ctx.beginPath(); ctx.arc(ox, oy, 2.1, 0, TAU); ctx.fill();
       }
+    }
+    // priority signs: a band along the main road, a give-way line on each side
+    // road (across its lane in), and a small diamond sign in the middle
+    for (const sg of game.signs || []) {
+      const [sx, sy] = P(sg.x, sg.y), arms = [];
+      for (const k of game.links) {
+        const o = k.a[0] === sg.x && k.a[1] === sg.y ? k.b : k.b[0] === sg.x && k.b[1] === sg.y ? k.a : null;
+        if (o) arms.push(LD.findIndex(d => d[0] === Math.sign(o[0] - sg.x) && d[1] === Math.sign(o[1] - sg.y)));
+      }
+      ctx.lineCap = 'butt';
+      for (const i of arms) {
+        if (i < 0) continue;
+        const len = Math.hypot(...LD[i]), ux = LD[i][0] / len, uy = LD[i][1] / len;
+        if (i % 4 === sg.line) {
+          ctx.strokeStyle = 'rgba(255,207,90,.32)'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + ux * T * .5, sy + uy * T * .5); ctx.stroke();
+        } else {
+          // the lane coming in is on the right of cars heading to the centre
+          const bx = sx + ux * T * .42, by = sy + uy * T * .42, nx = uy, ny = -ux;
+          ctx.strokeStyle = 'rgba(232,235,247,.55)'; ctx.lineWidth = 2; ctx.setLineDash([2.5, 2]);
+          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + nx * (RW / 2 - 1), by + ny * (RW / 2 - 1)); ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
+      ctx.lineCap = 'round';
+      ctx.fillStyle = C.sign; ctx.strokeStyle = C.road; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(sx, sy - 4.5); ctx.lineTo(sx + 4.5, sy); ctx.lineTo(sx, sy + 4.5); ctx.lineTo(sx - 4.5, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
   }
 

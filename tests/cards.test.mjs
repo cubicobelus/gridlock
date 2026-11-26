@@ -14,12 +14,12 @@ const mkGame = (terrainFn, seed = 1, over = {}) => {
 
 test('pool follows the terrain: bridges need water, tunnels need hill or water', () => {
   const flat = blankMap(30, 20);
-  assert.deepEqual(poolFor({}, flat.terrain).sort(), ['highway', 'light', 'roundabout']);
+  assert.deepEqual(poolFor({}, flat.terrain).sort(), ['fast', 'highway', 'light', 'oneway', 'roundabout', 'sign']);
   const water = blankMap(30, 20); water.terrain[5] = '..~~'.padEnd(30, '.');
-  assert.deepEqual(poolFor({}, water.terrain).sort(), ['bridge', 'highway', 'light', 'roundabout', 'tunnel']);
+  assert.deepEqual(poolFor({}, water.terrain).sort(), ['bridge', 'fast', 'highway', 'light', 'oneway', 'roundabout', 'sign', 'tunnel']);
   const hill = blankMap(30, 20); hill.terrain[5] = '..^^'.padEnd(30, '.');
-  assert.deepEqual(poolFor({}, hill.terrain).sort(), ['highway', 'light', 'roundabout', 'tunnel']);
-  assert.deepEqual(poolFor(loadMap('plain'), loadMap('plain').terrain).sort(), ['highway', 'light', 'roundabout']);
+  assert.deepEqual(poolFor({}, hill.terrain).sort(), ['fast', 'highway', 'light', 'oneway', 'roundabout', 'sign', 'tunnel']);
+  assert.deepEqual(poolFor(loadMap('plain'), loadMap('plain').terrain).sort(), ['fast', 'highway', 'light', 'oneway', 'roundabout', 'sign']);
   assert.ok(poolFor({ mainTool: 'bridge' }, loadMap('river').terrain).includes('bridge'));
   assert.ok(poolFor({ mainTool: 'tunnel' }, loadMap('ridge').terrain).includes('tunnel'));
 });
@@ -33,7 +33,7 @@ test('an offer is 3 different cards, and every card is something the map can use
     assert.equal(g.offer.length, 3);
     assert.equal(new Set(g.offer.map((c) => c.title)).size, 3);
     for (const c of g.offer) {
-      assert.ok(['light', 'roundabout', 'bridge', 'tunnel', 'highway', 'road'].includes(c.tool));
+      assert.ok(['light', 'roundabout', 'bridge', 'tunnel', 'highway', 'oneway', 'sign', 'fast', 'road'].includes(c.tool));
       assert.equal(typeof c.title, 'string');
       assert.equal(typeof c.give, 'string');
       assert.ok(c.downside === null || typeof c.downside === 'string');
@@ -42,6 +42,39 @@ test('an offer is 3 different cards, and every card is something the map can use
     }
     assert.ok(g.offer.filter((c) => c.downside).length <= 1, 'at most one downside');
   }
+});
+
+test('card road rolls around the base: a third either way, middle values likelier, same average', () => {
+  const g = mkGame(null);
+  for (const tool of ['light', 'roundabout', 'highway', 'oneway', 'sign', 'fast', 'road']) {
+    const base = T.CARD_ROAD[tool], span = Math.round(base * T.CARD_ROLL);
+    let sum = 0, mid = 0, edge = 0;
+    const n = 3000;
+    for (let i = 0; i < n; i++) {
+      const c = makeCard(tool, g.rng);
+      assert.ok(Number.isInteger(c.road) && c.road >= base - span && c.road <= base + span, tool + ' ' + c.road);
+      assert.ok(c.give.includes(String(c.road)), 'the card shows its exact road: ' + c.give);
+      sum += c.road;
+      if (c.road === base) mid++;
+      if (Math.abs(c.road - base) === span) edge++;
+    }
+    assert.ok(Math.abs(sum / n - base) < 0.3, tool + ' average ' + sum / n);
+    assert.ok(mid > edge, tool + ' middle likelier');
+  }
+  // without an rng a card gives exactly the base (tests, triggers)
+  assert.equal(makeCard('light').road, T.CARD_ROAD.light);
+});
+
+test('tool cards give their count: 6 one-way tiles, 6 fast lane tiles, 2 signs', () => {
+  const g = mkGame(null);
+  g.offer = [makeCard('oneway'), makeCard('fast'), makeCard('sign')];
+  act(g, { type: 'pick', index: 0 }); assert.equal(g.inventory.oneway, T.CARD_COUNT.oneway);
+  g.offer = [makeCard('oneway'), makeCard('fast'), makeCard('sign')];
+  act(g, { type: 'pick', index: 1 }); assert.equal(g.inventory.fast, T.CARD_COUNT.fast);
+  g.offer = [makeCard('oneway'), makeCard('fast'), makeCard('sign')];
+  act(g, { type: 'pick', index: 2 }); assert.equal(g.inventory.sign, T.CARD_COUNT.sign);
+  assert.match(makeCard('oneway').give, /^6 one-way tiles \+ 9 road$/);
+  assert.match(makeCard('sign').give, /^2 priority signs \+ 9 road$/);
 });
 
 test('the main tool shows up twice as often, downsides about one offer in five', () => {

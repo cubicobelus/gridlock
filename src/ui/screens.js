@@ -15,6 +15,9 @@ const HOW = [
   ['Roundabout', 'Click the middle of a crossing. Needs a 3 by 3 area with no buildings. Steady flow for busy junctions.'],
   ['Bridge', 'Drag from land across 1 to 4 tiles of water to land on the other side.'],
   ['Tunnel', 'Drag from land under up to 6 tiles of hill or water. Cars go underground and the surface stays free.'],
+  ['Priority sign', 'Click a crossing. Cars on the road it points along never stop there; the side roads stop and wait for a gap. Click it again to turn it to the other road.'],
+  ['One-way street', 'Drag along a road: cars may then only drive it the way you dragged. Drag the other way to turn it round, or the same way again to make it two-way. Cars must always have a way back, so one-ways go on loops.'],
+  ['Fast lane', 'Drag along a road to make cars drive it faster. Drag over it again to take it off. Good for a long busy stretch.'],
   ['Highway', 'Click where it starts, then click where it ends (or drag): any angle, 4 to 20 tiles. It passes over everything and joins roads only at its two ends. Right click cancels.'],
 ];
 const KEYS = 'Left-drag draws, right-drag erases. With the erase tool (E), drag a box to clear everything inside it. Scroll to zoom, middle-drag or Space-drag to pan. Space pause, 1 2 3 speed, R road, E erase, Ctrl+Z undo, Esc menu.';

@@ -28,6 +28,7 @@ export function makeRT() {
     zoneTiles: null,
     lightMap: new Map(),
     roundMap: new Set(),
+    signMap: new Map(),
     lightCnt: new Map(),
     byId: new Map(),
     worksByColour: new Map(),
@@ -76,8 +77,9 @@ export function rebuildIndex(game) {
     if (!rt.worksByColour.has(w.colour)) rt.worksByColour.set(w.colour, []);
     rt.worksByColour.get(w.colour).push(w);
   }
-  rt.lightMap.clear(); rt.roundMap.clear();
+  rt.lightMap.clear(); rt.roundMap.clear(); rt.signMap.clear();
   for (const l of game.lights) rt.lightMap.set(tkey(l.x, l.y), l);
+  for (const s of game.signs || []) rt.signMap.set(tkey(s.x, s.y), s);
   for (const r of game.roundabouts) rt.roundMap.add(tkey(r.x, r.y));
 }
 

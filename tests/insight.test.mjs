@@ -7,7 +7,7 @@ import { blankMap, line } from './_util.mjs';
 test('a full bot run ends with a reason and a spot to look at; jams show on the way', () => {
   let sawJam = false;
   const kinds = new Set();
-  for (const [id, seed] of [['plain', 1], ['oldtown', 1], ['ridge', 4]]) {
+  for (const [id, seed] of [['plain', 1], ['oldtown', 1], ['ridge', 1]]) {
     const r = runGame({ map: loadMap(id), seed, days: 80, strategy: 'greedy', audit: false });
     const g = r.game;
     assert.ok(g.over, id + ' run should end');

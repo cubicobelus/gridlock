@@ -13,6 +13,9 @@ import { openOffer, checkPick, applyPick } from './cards.js';
 export const STEP_MS = T.STEP_MS;
 
 function initRuntime(game) {
+  // saves from before the one-way, sign and fast lane tools (2026-11-25)
+  for (const k of ['oneway', 'sign', 'fast']) if (!(game.inventory[k] >= 0)) game.inventory[k] = 0;
+  if (!game.signs) game.signs = [];
   setRT(game, makeRT());
   rebuildIndex(game);
   rebuildAdj(game);
@@ -42,9 +45,9 @@ export function createGame(map, seed, opts = {}) {
       triggers: JSON.parse(JSON.stringify(map.triggers || [])),
       pool: map.pool ? map.pool.slice() : null,
     },
-    links: [], tunnels: [], highways: [], bridges: [], lights: [], roundabouts: [],
+    links: [], tunnels: [], highways: [], bridges: [], lights: [], roundabouts: [], signs: [],
     houses: [], works: [], cars: [], launch: [],
-    inventory: { road: map.startRoad !== undefined ? map.startRoad : T.START_ROAD, light: 0, roundabout: 0, bridge: 0, tunnel: 0, highway: 0 },
+    inventory: { road: map.startRoad !== undefined ? map.startRoad : T.START_ROAD, light: 0, roundabout: 0, bridge: 0, tunnel: 0, highway: 0, oneway: 0, sign: 0, fast: 0 },
     offer: null,
     score: 0, trips: 0, avgCommute: 0, tripSum: 0,
     over: null,

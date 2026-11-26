@@ -26,6 +26,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
   function eraseTarget(g, t) {
     if (hasRoad(g, t)) return t;
     for (const l of g.lights) if (l.x === t[0] && l.y === t[1]) return t;
+    for (const l of g.signs || []) if (l.x === t[0] && l.y === t[1]) return t;
     for (const r of g.roundabouts) if (Math.abs(r.x - t[0]) <= 1 && Math.abs(r.y - t[1]) <= 1) return [r.x, r.y];
     return null;
   }
@@ -82,9 +83,13 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
       if (!st) showTip(res.ok ? null : res.reason, sx, sy, 0);
     } else if (tool === 'erase') {
       S.preview = { tool, cells: [t], ok: true }; showTip(null);
-    } else if (tool === 'light' || tool === 'roundabout') {
+    } else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') {
       const res = sim.canAct(g, { type: tool, tile: t }); S.preview = { tool, cells: [t], ok: res.ok };
       showTip(res.ok ? null : res.reason, sx, sy, 0);
+    } else if (PAINT[tool]) {
+      const ok = g.links.some(l => l.kind === 'road' && ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])));
+      S.preview = { tool, cells: [t], ok };
+      if (!st) showTip(ok ? null : 'Drag along a road', sx, sy, 0);
     } else { S.preview = { tool, cells: [t], ok: true }; showTip(null); }
   }
 
@@ -186,6 +191,61 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     st.first = false; st.last = t;
   }
 
+  // ----- paint tools (one-way, fast lane): drag along roads -----
+  // The first road dragged over decides: a plain road gets painted (a one-way
+  // the way the drag goes), a painted one gets cleared; the rest of the drag
+  // does the same. Dragging a one-way the other way round turns it.
+  const PAINT = { oneway: true, fast: true };
+  function linkOf(g, p, q) {
+    for (const l of g.links) {
+      if (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) return l;
+      if (l.b[0] === p[0] && l.b[1] === p[1] && l.a[0] === q[0] && l.a[1] === q[1]) return l;
+    }
+    return null;
+  }
+  // state of a link as the paint action that would bring it back
+  function stateOf(l, p, q, what) {
+    if (what === 'fast') return { from: p, to: q, value: l.fast ? 1 : 0 };
+    if (!l.ow) return { from: p, to: q, value: 0 };
+    const fwd = (l.ow === 1) === (l.a[0] === p[0] && l.a[1] === p[1]);
+    return fwd ? { from: p, to: q, value: 1 } : { from: q, to: p, value: 1 };
+  }
+  function paintLink(g, st, p, q, sx, sy) {
+    const l = linkOf(g, p, q);
+    if (!l) return false;
+    const what = S.tool;
+    if (!st.mode) {
+      const on = what === 'fast' ? !!l.fast : !!l.ow && stateOf(l, p, q, what).from === p;
+      st.mode = on ? 'clear' : 'set';
+    }
+    const before = stateOf(l, p, q, what);
+    const res = sim.act(g, { type: 'paint', what, from: p, to: q, value: st.mode === 'set' ? 1 : 0 });
+    if (res.ok) { st.done.push({ what, ...before }); hooks.build(st.mode === 'set' ? 'tick' : 'untick'); hooks.changed(); showTip(null); }
+    else if (!/^(Already|Not) /.test(res.reason)) showTip(res.reason, sx, sy);
+    return true;
+  }
+  function paintStep(g, st, p, q, sx, sy) {
+    if (paintLink(g, st, p, q, sx, sy)) return;
+    // a diagonal hop of the cursor round a corner: go via the corner tile
+    if (p[0] !== q[0] && p[1] !== q[1]) {
+      for (const m of [[q[0], p[1]], [p[0], q[1]]]) {
+        if (linkOf(g, p, m) && linkOf(g, m, q)) { paintLink(g, st, p, m, sx, sy); paintLink(g, st, m, q, sx, sy); return; }
+      }
+    }
+  }
+  function paintAlong(g, t, sx, sy) {
+    const st = S.stroke, [x0, y0] = st.last;
+    const n = Math.max(Math.abs(t[0] - x0), Math.abs(t[1] - y0));
+    if (!n) return;
+    let prev = st.last;
+    for (let i = 1; i <= n; i++) {
+      const p = [Math.round(x0 + (t[0] - x0) * i / n), Math.round(y0 + (t[1] - y0) * i / n)];
+      paintStep(g, st, prev, p, sx, sy);
+      prev = p;
+    }
+    st.last = t;
+  }
+
   // ----- box clear (erase tool, left drag): everything inside the box goes, all refunded -----
   function boxOf(st) {
     return [Math.min(st.a[0], st.b[0]), Math.min(st.a[1], st.b[1]), Math.max(st.a[0], st.b[0]), Math.max(st.a[1], st.b[1])];
@@ -235,7 +295,8 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     const tool = S.tool;
     if (tool === 'road') S.stroke = { kind: 'road', last: t, tiles: [], did: false, id: e.pointerId };
     else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
-    else if (tool === 'light' || tool === 'roundabout') S.stroke = { kind: 'click', t, id: e.pointerId };
+    else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') S.stroke = { kind: 'click', t, id: e.pointerId };
+    else if (PAINT[tool]) S.stroke = { kind: 'paint', last: t, mode: null, done: [], id: e.pointerId };
     else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };
     setPreview(g, t, sx, sy);
   }
@@ -250,6 +311,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     if (st && (st.id === e.pointerId || st.pending)) {
       if (st.kind === 'road') roadAdvance(g, t, sx, sy);
       else if (st.kind === 'erase') eraseAlong(g, t);
+      else if (st.kind === 'paint') paintAlong(g, t, sx, sy);
       else if (st.kind === 'box') { st.b = t; setBoxPreview(g, st); return; }
       else if (st.kind === 'click' && (t[0] !== st.t[0] || t[1] !== st.t[1])) { st.t = t; }
       setPreview(g, t, sx, sy);
@@ -266,9 +328,13 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
     if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
     if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
+    else if (st.kind === 'paint') { if (st.done.length) pushHistory({ type: 'paint', undo: st.done }); }
     else if (st.kind === 'click') {
+      // a sign clicked again turns; undo turns it back
+      const had = S.tool === 'sign' ? (g.signs || []).find(s => s.x === t[0] && s.y === t[1]) : null;
+      const prev = had ? had.line : null;
       const act = { type: S.tool, tile: t }, res = sim.act(g, act);
-      if (res.ok) { pushHistory({ type: S.tool, tile: t }); hooks.changed(); } else showTip(res.reason, sx, sy);
+      if (res.ok) { pushHistory({ type: S.tool, tile: t, prev }); hooks.changed(); } else showTip(res.reason, sx, sy);
     } else if (st.kind === 'line') {
       const b = snapEnd(g, st.a, t);
       if (b[0] === st.a[0] && b[1] === st.a[1] && S.tool === 'highway' && !st.clicked) {
@@ -322,6 +388,8 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
       const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
       res = erase([a[0] + dx, a[1] + dy]);
     } else if (h.type === 'light' || h.type === 'roundabout') res = sim.act(g, { type: 'unplace', what: h.type, tile: h.tile });
+    else if (h.type === 'sign') res = h.prev === null || h.prev === undefined ? sim.act(g, { type: 'unplace', what: 'sign', tile: h.tile }) : sim.act(g, { type: 'sign', tile: h.tile, line: h.prev });
+    else if (h.type === 'paint') { for (const u of [...h.undo].reverse()) { const r = sim.act(g, { type: 'paint', ...u }); if (!r.ok) res = r; } }
     else if (h.type === 'highway') res = sim.act(g, { type: 'unplace', what: 'highway', id: h.id });
     else res = { ok: false, reason: "Can't undo that, erase it" };
     if (res.ok) { hooks.build('untick'); hooks.changed(); }
@@ -335,7 +403,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
     get preview() { return S.preview; },
     // true while a build stroke (road, bridge, tunnel, highway) is held down
-    get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box'); },
+    get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box' || S.stroke.kind === 'paint'); },
     // a highway start is placed and waits for a click on its end
     get pendingLine() { return !!S.stroke && !!S.stroke.pending; },
     get mouse() { return S.mouse; },

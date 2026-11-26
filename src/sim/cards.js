@@ -5,11 +5,13 @@ import { spawnAhead } from './world.js';
 
 const NAMES = {
   light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel',
-  highway: 'Highway', road: 'Road pack',
+  highway: 'Highway', oneway: 'One-way street', sign: 'Priority sign', fast: 'Fast lane', road: 'Road pack',
 };
 const LOWER = {
   light: 'traffic light', roundabout: 'roundabout', bridge: 'bridge', tunnel: 'tunnel', highway: 'highway',
+  oneway: 'one-way tile', sign: 'priority sign', fast: 'fast lane tile',
 };
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 // Tools that may show up on this map (without the road pack).
 export function poolFor(def, terrain) {
@@ -19,18 +21,30 @@ export function poolFor(def, terrain) {
   const pool = ['light', 'roundabout', 'highway'];
   if (water) pool.push('bridge');
   if (hill || water) pool.push('tunnel');
+  pool.push('oneway', 'sign', 'fast');
   return pool;
 }
 
-export function makeCard(tool) {
+// A card's road rolls around the base (two small dice, so middle values are
+// likelier; the average stays the base). Without an rng it is the base.
+export function rollRoad(base, rng) {
+  if (!rng || !base) return base;
+  const span = base * T.CARD_ROLL;
+  return Math.max(1, base + Math.round((rnd(rng) + rnd(rng) - 1) * span));
+}
+
+export function makeCard(tool, rng) {
   if (tool === 'road') {
-    return { tool: 'road', road: T.CARD_ROAD.road, title: NAMES.road, give: '+' + T.CARD_ROAD.road + ' road', downside: null };
+    const road = rollRoad(T.CARD_ROAD.road, rng);
+    return { tool: 'road', road, title: NAMES.road, give: '+' + road + ' road', downside: null };
   }
-  const road = T.CARD_ROAD[tool];
-  const give = tool === 'highway'
-    ? 'Highway with 2 ramps' + (road ? ' + ' + road + ' road' : '')
-    : '1 ' + LOWER[tool] + (road ? ' + ' + road + ' road' : '');
-  return { tool, road, title: NAMES[tool], give, downside: null };
+  const road = rollRoad(T.CARD_ROAD[tool], rng);
+  const n = T.CARD_COUNT[tool] || 1;
+  const what = tool === 'highway' ? 'Highway with 2 ramps' : plural(n, LOWER[tool]);
+  const give = what + (road ? ' + ' + road + ' road' : '');
+  const card = { tool, road, title: NAMES[tool], give, downside: null };
+  if (n !== 1) card.n = n;
+  return card;
 }
 
 function downsideA() {
@@ -50,7 +64,7 @@ function downsideB(game, pool) {
   }
   return {
     tool: tools[0], tools, road: 0, title: 'Double tools',
-    give: tools.map((t) => '1 ' + LOWER[t]).join(' + '),
+    give: tools.map((t) => plural(T.CARD_COUNT[t] || 1, LOWER[t])).join(' + '),
     downside: 'The next ' + T.DOWNSIDE_B_BUILDINGS + ' buildings appear at once', kind: 'B',
   };
 }
@@ -70,7 +84,7 @@ export function openOffer(game) {
     while (k < rest.length - 1 && x >= wts[k]) { x -= wts[k]; k++; }
     chosen.push(rest[k]);
   }
-  let cards = chosen.map(makeCard);
+  let cards = chosen.map((t) => makeCard(t, game.rng));
   // at most one downside card per offer; never replaces a card a trigger asked for
   if (rnd(game.rng) < T.DOWNSIDE_CHANCE && cards.length > forcedCount) {
     const slot = forcedCount + rint(game.rng, cards.length - forcedCount);
@@ -93,8 +107,8 @@ export function checkPick(game, index) {
 export function applyPick(game, index) {
   const card = game.offer[index];
   game.inventory.road += card.road || 0;
-  if (card.tools) for (const t of card.tools) game.inventory[t]++;
-  else if (card.tool !== 'road') game.inventory[card.tool]++;
+  if (card.tools) for (const t of card.tools) game.inventory[t] = (game.inventory[t] || 0) + (T.CARD_COUNT[t] || 1);
+  else if (card.tool !== 'road') game.inventory[card.tool] = (game.inventory[card.tool] || 0) + (card.n || 1);
   game.offer = null;
   if (card.kind === 'A') game.boostUntil = game.time.day + T.DOWNSIDE_A_DAYS - 1;
   if (card.kind === 'B') spawnAhead(game, T.DOWNSIDE_B_BUILDINGS);
