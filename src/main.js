@@ -5,7 +5,7 @@ import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createScreens } from './ui/screens.js';
-import { loadProgress, saveProgress, loadResume, saveResume, clearResume } from './ui/store.js';
+import { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress } from './ui/store.js';
 import * as sim from './sim/game.js';
 import { UNLOCK_DAY as T_UNLOCK } from './tuning.js';
 
@@ -191,6 +191,7 @@ const screens = createScreens(ui, {
   resume: closePause,
   volume: v => { progress.volume = v; audio.setVolume(v); saveProgress(progress); },
   retry: () => { restart(); },
+  resetProgress: () => { clearProgress(); Object.assign(progress, { best: {}, unlocked: [], tutorialDone: false }); showMapSelect(); },
   click: () => audio.click(),
 });
 const input = createInput({

@@ -30,7 +30,7 @@ export function paintPreview(canvas, terrain) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = col[terrain[y][x]] || C.bg; g.fillRect(x * k, y * k, k, k); }
 }
 
-// cb: startMap(id) continueRun() pick(i) resume() restart() backToMaps() volume(v) retry() click()
+// cb: resetProgress startMap(id) continueRun() pick(i) resume() restart() backToMaps() volume(v) retry() click()
 export function createScreens(root, cb) {
   const mk = (id, cls = '') => { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.id = id; root.appendChild(d); return d; };
   const maps = mk('maps'), pick = mk('pick'), pause = mk('pause'), how = mk('how'), over = mk('over', 'clear over');
@@ -48,13 +48,15 @@ export function createScreens(root, cb) {
           <canvas></canvas><h2>${esc(m.name)}</h2><p class="blurb">${esc(m.blurb)}</p>
           <div class="best">${m.locked ? 'Last 25 days on ' + esc(list[i - 1].name) + ' to unlock' : (progress.best[m.id] ? `Best ${progress.best[m.id].days} days · ${fmtNum(progress.best[m.id].score)}` : 'Not played yet')}</div>
         </div>`).join('')}</div>
-      <div class="links"><button id="howlink">How to play</button></div>`;
+      <div class="links"><button id="howlink">How to play</button><button id="resetlink">Reset progress</button></div>
+      <div class="credit">A GAME BY CUBICOBELUS</div>`;
     maps.querySelectorAll('.mapcard').forEach((el, i) => {
       paintPreview(el.querySelector('canvas'), list[i].terrain);
       if (!list[i].locked) el.addEventListener('click', () => { cb.click(); cb.startMap(list[i].id); });
     });
     const c = maps.querySelector('#cont'); if (c) c.addEventListener('click', () => { cb.click(); cb.continueRun(); });
     maps.querySelector('#howlink').addEventListener('click', () => { cb.click(); showHow('maps'); });
+    maps.querySelector('#resetlink').addEventListener('click', () => { if (confirm('Reset all progress? This clears your best scores, unlocked maps and any saved run.')) cb.resetProgress(); });
     show(maps, true);
   }
 

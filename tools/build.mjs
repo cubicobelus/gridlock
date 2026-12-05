@@ -74,6 +74,10 @@ html = html.replace(CSS_TAG, () => `<style>\n${safe(css)}\n</style>`);
 html = html.replace(JS_TAG, () =>
   `<script>\n// Built by tools/build.mjs from src/ and maps/. Edit those, then rebuild.\n` +
   `"use strict";\nglobalThis.COMMUTE_MAPS = ${JSON.stringify(maps)};\n\n${safe(js)}\n</script>\n`);
+const favicon = read(path.join(ROOT, 'favicon.svg')).trim().replace(/\s*\n\s*/g, '').replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E').replace(/#/g, '%23');
+html = html.replace('<link rel="icon" type="image/svg+xml" href="favicon.svg">', () => `<link rel="icon" href="data:image/svg+xml,${favicon}">`);
+// phone notice: shown on touch-first devices (no phone layout yet), nothing stored
+html = html.replace(/<\/body>/, () => read(path.join(ROOT, 'tools', 'phone-notice.html')) + '</body>');
 html = html.replace('<!doctype html>', '<!doctype html>\n<!-- Commute: the whole game in one file. Built by tools/build.mjs; do not edit by hand. -->');
 
 const out = path.join(ROOT, 'commute.html');

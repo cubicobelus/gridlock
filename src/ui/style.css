@@ -90,3 +90,5 @@ button{font:inherit;color:inherit}
   .card{width:31vw;height:auto;min-height:220px;padding:16px 10px}.cards{gap:8px}.card h2{font-size:15px}.card .give{font-size:12px}
   .mapcard{width:min(300px,100%)}
 }
+
+.credit{position:fixed;left:0;right:0;bottom:12px;pointer-events:none;font-size:11px;letter-spacing:.28em;color:var(--muted);opacity:.5;text-align:center}
