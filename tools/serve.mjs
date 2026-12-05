@@ -1,5 +1,5 @@
 // Local dev server with caching off, so edits show up on reload.
-//   node tools/serve.mjs            -> http://localhost:8123/
+//   node tools/serve.mjs            -> http://localhost:8123/dev.html (dev page), / (built game)
 //   node tools/serve.mjs 9000       -> another port
 import http from 'node:http';
 import fs from 'node:fs';
@@ -26,7 +26,9 @@ http.createServer((req, res) => {
     res.end(data);
   });
 }).listen(PORT, '127.0.0.1', () => {
-  console.log(`Commute on http://localhost:${PORT}/  (close this window to stop)`);
+  console.log(`Gridlock dev page: http://localhost:${PORT}/dev.html
+Built game (run npm run build first): http://localhost:${PORT}/
+(close this window to stop)`);
   // --open: open the game in the default browser once the server is up (play.cmd)
   if (process.argv.includes('--open')) spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
 })

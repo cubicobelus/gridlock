@@ -1,10 +1,14 @@
-# Commute (working title)
+# Gridlock
+
+### [▶ Play it now](https://cubicobelus.github.io/gridlock/)
 
 A traffic-routing puzzle. Homes and workplaces spawn on a random map, and you build a limited road network to keep commuters flowing. Last as many days as you can before a workplace fills up with waiting trips.
 
-## Play
+![Gridlock: a small town's road network with commuters on the way to work.](preview.jpg)
 
-Download or clone this repo and open `commute.html` in a browser. There is no live link yet.
+## Play locally
+
+Download or clone this repo and open `index.html` in a browser.
 
 ## Controls
 
@@ -12,9 +16,10 @@ Left-drag draws, right-drag erases. With the erase tool (E), drag a box to clear
 
 ## Development
 
-- `npm start` runs the dev page (`index.html`)
-- `npm run build` builds the single-file `commute.html` from `src/` and `maps/`
+- `npm start` runs the dev page (at `/dev.html`)
+- `npm run build` builds the single-file `index.html` from `src/` and `maps/`
 - `npm test` runs the tests
+- `python tests/smoke.py` runs the browser smoke test
 
 ## Credits
 

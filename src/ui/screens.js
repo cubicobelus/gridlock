@@ -41,7 +41,7 @@ export function createScreens(root, cb) {
 
   function showMaps(list, progress, resume) {
     maps.innerHTML = `
-      <div class="ohead"><h1>Commute</h1><p>Pick a map</p></div>
+      <div class="ohead"><h1>Gridlock</h1><p>Pick a map</p></div>
       ${resume ? `<div class="cont"><span>${esc(resume.name)} · Day ${resume.day}</span><button class="btn main" id="cont">Continue</button></div>` : ''}
       <div class="maps">${list.map((m, i) => `
         <div class="mapcard ${m.locked ? 'locked' : ''}" data-id="${esc(m.id)}">

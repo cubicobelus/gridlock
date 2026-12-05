@@ -7,7 +7,7 @@ Passing prints "smoke: all N checks passed" and exits 0.
 import functools, http.server, os, sys, threading
 from playwright.sync_api import sync_playwright
 
-PAGES = ["commute.html"]
+PAGES = ["index.html", "dev.html"]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIZES = {"desktop": dict(viewport={"width": 1280, "height": 720}),
          "phone": dict(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)}

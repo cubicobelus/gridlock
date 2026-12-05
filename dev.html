@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Gridlock (dev)</title>
+<meta name="theme-color" content="#0c1020">
+<meta name="description" content="A traffic-routing puzzle: homes and workplaces spawn on the map and you build a limited road network to keep commuters flowing.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/ui/style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<script type="module" src="src/main.js"></script>
+<script>
+  // This is the dev page (needs `npm start`); opened straight from the folder,
+  // point at the single-file game instead.
+  if (location.protocol === 'file:') document.addEventListener('DOMContentLoaded', () => {
+    document.body.innerHTML = '<div style="font:16px/1.6 system-ui,sans-serif;color:#cfd6ea;background:#0b0e18;position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px">'
+      + '<div><div style="font-size:22px;margin-bottom:8px">To play, open <b>index.html</b></div>'
+      + 'This dev.html is the developer page and needs the local server.</div></div>';
+  });
+</script>
+</body>
+</html>

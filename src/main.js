@@ -20,7 +20,7 @@ const progress = loadProgress();
 let maps = [], run = null, last = performance.now(), hidden = document.hidden, tipPos = null, soundCount = 0;
 
 // ---------- maps ----------
-// The single-file build (commute.html) carries the maps in COMMUTE_MAPS; the
+// The single-file build (index.html) carries the maps in COMMUTE_MAPS; the
 // dev page reads them from maps/.
 async function loadMaps() {
   const packed = globalThis.COMMUTE_MAPS;
