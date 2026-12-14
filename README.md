@@ -1,14 +1,14 @@
 # Gridlock
 
-### [▶ Play it now](https://cubicobelus.github.io/gridlock/)
-
 A traffic-routing puzzle. Homes and workplaces spawn on a random map, and you build a limited road network to keep commuters flowing. Last as many days as you can before a workplace fills up with waiting trips.
 
 ![Gridlock: a small town's road network with commuters on the way to work.](preview.jpg)
 
-## Play locally
+## Play
 
-Download or clone this repo and open `index.html` in a browser.
+**[▶ Play in your browser](https://cubicobelus.github.io/gridlock/)**: nothing to download or install.
+
+To play offline, download or clone this repo and open `index.html` in a browser.
 
 ## Controls
 
