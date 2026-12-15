@@ -35,23 +35,23 @@ export const TUNNEL_RAMP = 0.8;     // a car waiting at the tunnel mouth stops c
 export const HIGHWAY_RAMP = 1.5;
 export const ROUTE_LOOKAHEAD = 6;       // tiles looked ahead for a car in front
 
-// demand
-export const DEMAND_EVERY_S = 8;
-export const DEMAND_EVERY_UPGRADED_S = 5;
+// demand (Ethan 2026-12-15: one simple rule the player can learn): every workplace
+// asks for a car every ASK_EVERY_S, a little more often each day, the same for all.
+// A car that arrives when none is asked for is stored (up to STORE_MAX) and the next
+// ask uses it up.
+export const ASK_EVERY_S = 11;           // day 1
+export const ASK_FASTER_PER_DAY = 0.05;  // seconds off per day: 9 s by day 41, 8 s from day 61
+export const ASK_EVERY_MIN_S = 8;
+export const ASK_UPGRADED = 0.7;         // an upgraded workplace asks this much sooner
+export const STORE_MAX = 3;
 export const UPGRADE_TRIPS = 150;
 export const GRACE = 9;                 // waiting trips shown as dots before the ring starts filling
 export const RING_FILL_PER_S = 0.006;   // per extra trip
 export const RING_DRAIN_PER_S = 0.02;
 export const STAY_S = 6;
 export const REST_S = 3;
-// A workplace asks for no more than its houses can serve: houses/workplaces of its
-// colour * load / TRIP_CYCLE_S, capped by the 8 s / 5 s rule. Load ramps with the days.
-export const DEMAND_LOAD_BASE = 0.45;  // share of what a very good network could carry
-export const DEMAND_LOAD_PER_DAY = 0.009; // per 24 s day (0.015 per 40 s day before)
 export const IDEAL_DETOUR = 1.3;        // a very good road is this much longer than the straight line
 export const IDEAL_OVERHEAD_S = 1.5;    // starting, turning and crossings on a very good trip
-export const DEMAND_LOAD_MAX = 1.3;
-export const UPGRADED_BOOST = 1.25;
 export const NEW_WORK_DELAY_S = 30;      // a new workplace asks for nothing for its first seconds
 export const DISPATCH_EVERY = 10;       // a resting house looks for work every 0.5 s
 export const WARN1 = 0.75;

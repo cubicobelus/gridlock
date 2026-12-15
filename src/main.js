@@ -247,8 +247,9 @@ function hoverWork(g) {
   const fo = sim.workInfo(g, w.id);
   if (!fo) return none();
   const name = COLOUR_NAMES[fo.colour] || '';
-  const need = fo.waiting + fo.way;
-  const lines = [`<b>${name} workplace</b>`, `Waiting for ${need} car${need === 1 ? '' : 's'}, ${fo.way} on the way · ${fo.trips} done`];
+  const cars = (n) => `${n} car${n === 1 ? '' : 's'}`, way = fo.way ? ` · ${fo.way} on the way` : '';
+  const lines = [`<b>${name} workplace</b>`, `Wants a car every ${Math.round(fo.every * 10) / 10} s · ${fo.trips} done`,
+    fo.waiting ? `Waiting for ${cars(fo.waiting)}${way}` : `Nothing waiting · ${fo.stored} of ${fo.storeMax} stored${way}`];
   if (fo.avg != null) {
     const r = fo.avg / Math.max(0.5, fo.ideal);
     lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));

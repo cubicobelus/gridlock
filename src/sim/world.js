@@ -143,7 +143,7 @@ export function addBuilding(game, kind, colour, x, y, door, born) {
     b = { id, x, y, colour, door: door.slice(), born, car: { st: 'home', t: 0, w: null, t0: 0 } };
     game.houses.push(b);
   } else {
-    b = { id, x, y, colour, door: door.slice(), ring: 0, trips: 0, tier: 1, born, demand: 0, dAcc: 0, warn: 0 };
+    b = { id, x, y, colour, door: door.slice(), ring: 0, trips: 0, tier: 1, born, demand: 0, dAcc: 0, store: 0, warn: 0 };
     game.works.push(b);
   }
   rebuildIndex(game);

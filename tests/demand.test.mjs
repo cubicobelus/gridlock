@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, step, act, drainEvents } from '../src/sim/game.js';
 import { RT, addBuilding } from '../src/sim/world.js';
-import { ringStep, demandRate, onArrive, demandStep, idealCycle } from '../src/sim/demand.js';
+import { ringStep, demandRate, onArrive, demandStep } from '../src/sim/demand.js';
+import { askEvery } from '../src/sim/asks.js';
 import * as T from '../src/tuning.js';
 import { blankMap, line, run } from './_util.mjs';
 
@@ -48,19 +49,48 @@ test('a full ring ends the run, and the warnings fire once going up', () => {
   assert.equal(g.time.step, t, 'no steps after game over');
 });
 
-test('demand: a trip every 8 s, every 5 s after the upgrade (when houses can keep up)', () => {
+test('asks: one car every 11 s on day 1, 0.05 s sooner each day, never under 8 s, the same for every workplace', () => {
   const g = mk();
-  for (let i = 0; i < 12; i++) addBuilding(g, 'house', 'amber', 4 + i, 8, [0, 1], 0);
   const w = g.works[0];
-  g.time.day = 80; // load at its maximum
-  assert.ok(Math.abs(demandRate(g, w) - 1 / 8) < 1e-9);
+  assert.equal(T.ASK_EVERY_S, 11);
+  assert.ok(Math.abs(demandRate(g, w) - 1 / 11) < 1e-9);
+  g.time.day = 41;
+  assert.ok(Math.abs(askEvery(g, w) - 9) < 1e-9);
+  g.time.day = 500;
+  assert.equal(askEvery(g, w), T.ASK_EVERY_MIN_S);
+  // houses and distance do not change it
+  for (let i = 0; i < 12; i++) addBuilding(g, 'house', 'amber', 4 + i, 8, [0, 1], 0);
+  assert.equal(askEvery(g, w), T.ASK_EVERY_MIN_S);
   w.tier = 2;
-  assert.ok(Math.abs(demandRate(g, w) - 1 / 5) < 1e-9);
-  // few houses: the rate follows the houses (about one trip per house cycle)
-  const g2 = mk();
-  const rate = demandRate(g2, g2.works[0]);
-  assert.ok(rate < 1 / 8 && rate > 0);
-  assert.ok(Math.abs(rate - T.DEMAND_LOAD_BASE / idealCycle(g2, g2.works[0])) < 1e-9);
+  assert.ok(Math.abs(askEvery(g, w) - T.ASK_EVERY_MIN_S * T.ASK_UPGRADED) < 1e-9);
+  // a map with far-apart towns scales the whole curve
+  const s = createGame(blankMap(30, 20, { askScale: 1.6 }), 1, { noSpawn: true });
+  assert.ok(Math.abs(askEvery(s, s.works[0]) - 11 * 1.6) < 1e-9);
+});
+
+test('store: a car arriving with no dot is stored (up to 3), and the next ask uses it instead of adding a dot', () => {
+  const g = mk();
+  const h = g.houses[0], w = g.works[0];
+  g.time.step = 100;
+  w.demand = 1;
+  const car = () => ({ id: h.id, colour: h.colour, hid: h.id, wid: w.id, phase: 'out', t0: 90, ideal: 2 });
+  onArrive(g, car());
+  assert.equal(w.demand, 0, 'the first car clears the dot');
+  assert.equal(w.store, 0);
+  for (let i = 0; i < 4; i++) onArrive(g, car());
+  assert.equal(w.store, T.STORE_MAX, 'the rest are stored, up to the limit');
+  assert.equal(w.trips, 5, 'every arrival still counts as a trip');
+  const ev = drainEvents(g).filter((e) => e.type === 'arrive');
+  assert.deepEqual(ev.map((e) => e.stored), [false, true, true, true, true]);
+  // an ask: a stored car covers it, no dot
+  w.born = -1e9; w.dAcc = 1 - demandRate(g, w) * T.DT / 2;
+  demandStep(g);
+  assert.equal(w.demand, 0);
+  assert.equal(w.store, T.STORE_MAX - 1);
+  // with the store empty, asks show as dots again
+  w.store = 0; w.dAcc = 1 - demandRate(g, w) * T.DT / 2;
+  demandStep(g);
+  assert.equal(w.demand, 1);
 });
 
 test('a workplace upgrades after 150 trips', () => {
@@ -94,7 +124,7 @@ test('score: each trip earns ideal time over actual time, capped at 1', () => {
   assert.equal(arrive[0].colour, 'amber');
 });
 
-test('a house sends its car to the reachable workplace with the best mix of waiting demand and distance', () => {
+test('a house sends its car to the reachable workplace with the most room (dots plus store space) for the distance', () => {
   const g = mk();
   const w1 = g.works[0];
   const near = addBuilding(g, 'work', 'amber', 12, 2, [-1, 0], 0);
@@ -104,7 +134,7 @@ test('a house sends its car to the reachable workplace with the best mix of wait
   line(g, [3, 2], [3, 5]); line(g, [3, 5], [25, 5]); line(g, [25, 5], [25, 13]);
   line(g, [11, 5], [11, 2]);
   const h = g.houses[0];
-  w1.demand = 0; near.demand = 1; far.demand = 6; cut.demand = 99;
+  w1.demand = 0; w1.store = T.STORE_MAX; near.demand = 1; near.store = T.STORE_MAX; far.demand = 6; cut.demand = 99;
   const rt = RT(g);
   g.started = true;
   // run the dispatcher by hand
@@ -113,7 +143,7 @@ test('a house sends its car to the reachable workplace with the best mix of wait
   demandStep(g);
   assert.equal(g.launch.length, 1);
   assert.equal(g.launch[0].wid, far.id, 'most waiting demand wins');
-  assert.equal(far.demand, 5);
+  assert.equal(far.demand, 6, 'the dot stays until the car arrives');
   assert.equal(cut.demand, 99, 'unreachable workplace is ignored');
   assert.ok(rt.byId.get(far.id));
 });
@@ -151,4 +181,30 @@ test('the clock only starts with the first road', () => {
   step(g);
   assert.equal(g.time.step, 1);
   assert.deepEqual(Object.keys(g.time).sort(), ['day', 'dayFrac', 'step', 'weekday']);
+});
+
+test('a house stays home when every workplace it reaches has its store full and nothing waiting', () => {
+  const g = mk();
+  line(g, [3, 2], [8, 2]);
+  const h = g.houses[0], w = g.works[0];
+  w.demand = 0; w.store = T.STORE_MAX;
+  g.started = true;
+  g.time.step = 10 - (h.id % 10); h.car.t = 0;
+  demandStep(g);
+  assert.equal(g.launch.length, 0);
+  w.store = T.STORE_MAX - 1; // room for one: it goes
+  g.time.step += 10;
+  demandStep(g);
+  assert.equal(g.launch.length, 1);
+});
+
+test('a new workplace asks for nothing for its first 30 s, but cars arriving then fill its store (Ethan 2026-12-15)', () => {
+  const g = mk();
+  line(g, [3, 2], [8, 2]);
+  const w = g.works[0];
+  w.born = g.time.step; w.demand = 0; w.store = 0;
+  run(g, T.secs(T.NEW_WORK_DELAY_S) - 20);
+  assert.equal(w.demand, 0, 'no asks yet');
+  assert.ok(w.store >= 1, 'stored ' + w.store);
+  assert.ok(w.trips >= 1);
 });

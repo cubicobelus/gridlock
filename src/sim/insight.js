@@ -3,6 +3,7 @@
 // (never saved, never read by the sim), so it cannot change how a run plays.
 import * as T from '../tuning.js';
 import { RT, tkey, doorTile } from './world.js';
+import { askEvery } from './asks.js';
 
 const FADE_S = 20;        // a jam shown on the map fades this long after cars stop waiting there
 const BLAME_S = 60;       // waiting counted against a workplace fades over about a minute
@@ -129,7 +130,7 @@ export function workInfo(game, wid) {
     return { x: h.x, y: h.y, ok, road, other, ratio };
   });
   return {
-    id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), way: onTheWay(game).get(w.id) || 0, trips: w.trips,
+    id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), way: onTheWay(game).get(w.id) || 0, stored: w.store || 0, storeMax: T.STORE_MAX, every: askEvery(game, w), trips: w.trips,
     avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
     unconnected: houses.filter(h => !h.ok && !h.other).length, // can reach no workplace of their colour
     noRoad: houses.filter(h => !h.road).length,                 // nothing at the door yet

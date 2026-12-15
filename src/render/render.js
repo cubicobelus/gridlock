@@ -1,7 +1,6 @@
 import { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } from './palette.js';
-import { GRACE } from '../tuning.js';
+import { GRACE, STORE_MAX } from '../tuning.js';
 import { drawPose } from '../sim/traffic.js';
-import { onTheWay } from '../sim/insight.js';
 
 const TAU = Math.PI * 2;
 const DOTS = GRACE;           // waiting-trip dots before the ring starts
@@ -485,20 +484,21 @@ export function createRenderer(canvas) {
   function drawRingsAndLabels(game, now, zoom) {
     const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
     ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const k = Math.max(1, .8 / zoom), way = onTheWay(game);
+    const k = Math.max(1, .8 / zoom);
     for (const w of game.works) {
       const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
       const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
       // Dots and ring keep a size on screen however far out the camera is, so
       // a workplace in trouble can be found from across the map (art.md rule 4).
-      // One dot per car the workplace is waiting for: trips not sent yet plus cars on the
-      // way (Ethan 2026-12-15). A dot grows in when a trip is asked for and pops when its car arrives.
-      const dots = Math.min(DOTS, Math.max(0, w.demand | 0) + (way.get(w.id) || 0)), dr = Math.max(3.5, 4.5 / zoom), rw = Math.max(3.5, 4 / zoom);
+      // One dot per car the workplace has asked for and not yet had (Ethan 2026-12-15):
+      // a dot grows in at each ask and pops when a car arrives. More than 9 fills the ring.
+      const dots = Math.min(DOTS, Math.max(0, w.demand | 0)), dr = Math.max(3.5, 4.5 / zoom), rw = Math.max(3.5, 4 / zoom);
       let ds = st.dots.get(w.id);
       if (!ds) { ds = { n: 0, born: [], pops: [] }; st.dots.set(w.id, ds); }
       if (dots > ds.n) for (let i = ds.n; i < dots; i++) ds.born[i] = now;
       else if (dots < ds.n) for (let i = dots; i < ds.n; i++) ds.pops.push({ i, t: now });
       ds.n = dots; if (ds.pops.length) ds.pops = ds.pops.filter((p) => now - p.t < 400);
+      drawStore(w, ds, cx, cy, c, e, now, Math.min(1.4, k));
       const slot = (i) => { const a = -Math.PI / 2 + (i + .5) * TAU / DOTS; return [cx + Math.cos(a) * R, cy + Math.sin(a) * R]; };
       ctx.save(); ctx.globalAlpha = e;
       // the track: faint white when nothing waits, the workplace's colour once trips do
@@ -538,6 +538,32 @@ export function createRenderer(canvas) {
       ctx.fillStyle = isNew ? c : C.text; ctx.fillText(label, 0, .5);
       ctx.restore(); ctx.restore();
     }
+  }
+
+  // Stored cars (arrived with no dot to clear; the next ask uses one): small parked
+  // cars along the bottom of the workplace, with faint empty spaces up to the limit.
+  function drawStore(w, ds, cx, cy, c, e, now, kk) {
+    const n = Math.min(STORE_MAX, w.store || 0);
+    if (ds.sn == null) { ds.sn = n; ds.sborn = []; ds.sgone = []; }
+    if (n > ds.sn) for (let i = ds.sn; i < n; i++) ds.sborn[i] = now;
+    else if (n < ds.sn) for (let i = n; i < ds.sn; i++) ds.sgone.push({ i, t: now });
+    ds.sn = n; if (ds.sgone.length) ds.sgone = ds.sgone.filter((p) => now - p.t < 450);
+    // a little bigger when zoomed out, like the dots, but kept inside the building
+    const pw = T * .26 * kk, ph = T * .15 * kk, y = cy + T * .56, at = (i) => cx + (i - (STORE_MAX - 1) / 2) * T * .34 * kk;
+    ctx.save(); ctx.globalAlpha = e;
+    ctx.strokeStyle = c + '55'; ctx.lineWidth = 1.2;
+    for (let i = n; i < STORE_MAX; i++) { ctx.beginPath(); ctx.roundRect(at(i) - pw / 2, y - ph / 2, pw, ph, 2); ctx.stroke(); }
+    ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+    for (let i = 0; i < n; i++) {
+      const s = .5 + .5 * ease((now - (ds.sborn[i] ?? 0)) / 250);
+      ctx.beginPath(); ctx.roundRect(at(i) - pw * s / 2, y - ph * s / 2, pw * s, ph * s, 2); ctx.fill();
+    }
+    // one used up by an ask: it lifts and fades
+    for (const g of ds.sgone) {
+      const q = (now - g.t) / 450; ctx.globalAlpha = e * (1 - q);
+      ctx.beginPath(); ctx.roundRect(at(g.i) - pw / 2, y - ph / 2 - q * T * .25, pw, ph, 2); ctx.fill();
+    }
+    ctx.restore();
   }
 
   // ---------- preview and tutorial ----------

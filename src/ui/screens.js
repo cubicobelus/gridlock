@@ -8,7 +8,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const HOW = [
   ['Roads', 'Drag to draw road from a house to a workplace of the same colour. Cars drive on their own. You only have so many road tiles, and erasing gives them back.'],
   ['Houses and workplaces', 'Each house sends a car to a workplace of its colour, then home. Match them by colour and by the mark in the middle.'],
-  ['Dots and rings', 'Each dot around a workplace is a car it is waiting for, and it clears when that car arrives. When more than nine trips have no car on the way yet, a ring starts to fill; it drains as cars arrive. Over three quarters it turns red and pulses. A full ring ends the run.'],
+  ['Dots and rings', 'Every workplace asks for a car every 11 s (slower on Sprawl, where towns are far apart), a little more often each day; point at one to see its time. Each ask adds a dot, and a car arriving clears one. A car that arrives with no dot to clear is stored (up to three, shown along the bottom) and covers the next ask. More than nine dots and the ring starts to fill; it drains once they are cleared. Over three quarters it turns red and pulses. A full ring ends the run.'],
   ['Days', 'A new building shows up every day. Last as many days as you can. Your score counts quick trips more.'],
   ['Cards', 'On the first trip, then every Sunday, pick one of three cards. Each gives a tool or road. A red line is a catch.'],
   ['Traffic light', 'Click a crossing. It turns green for whichever side has cars waiting, with a short stop between.'],

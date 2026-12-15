@@ -124,7 +124,7 @@ button{font:inherit;color:inherit}
 <script>
 // Built by tools/build.mjs from src/ and maps/. Edit those, then rebuild.
 "use strict";
-globalThis.COMMUTE_MAPS = {"index":[{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","file":"plain.json","unlock":null},{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","file":"oldtown.json","unlock":{"after":"plain","days":25}},{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","file":"river.json","unlock":{"after":"oldtown","days":25}},{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","file":"ridge.json","unlock":{"after":"river","days":25}},{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","file":"sprawl.json","unlock":{"after":"ridge","days":25}}],"plain":{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","size":[40,24],"terrain":["........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................","........................................","..............................~~~.......","..............................~~~.......","........................................","........................................","........................................","........................................","........................................","........................................"],"start":{"house":{"x":8,"y":11,"door":[1,0]},"work":{"x":15,"y":11,"door":[-1,0]}},"mainTool":"light","startRoad":44,"pool":["light","roundabout","highway","oneway","sign","fast","road"],"zones":[{"name":"town","open":1,"rects":[[1,1,38,22]]}],"triggers":[]},"oldtown":{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","size":[36,22],"terrain":["....................................","....................................","....................................","....pppp......pppp......pppp........","....pppp......pppp......pppp........","....pppp......pppp......pppp..ppp...","..............................ppp...","..............................ppp...",".................~~.................",".......ppp.......~~.................",".......ppp..................~~......",".......ppp..................~~......","....................................","....................................","...~~~.........pp.....ppp...........","...~~~.........pp.....ppp......ppp..","..........~~~.........ppp......ppp..","..........~~~..................ppp..","....pppp............~~....~~........","....pppp............~~....~~........","....................................","...................................."],"start":{"house":{"x":13,"y":11,"door":[1,0]},"work":{"x":20,"y":11,"door":[-1,0]}},"mainTool":"roundabout","startRoad":38,"zones":[{"name":"town","open":1,"rects":[[1,1,34,20]]}],"triggers":[]},"river":{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","size":[44,26],"terrain":[".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................","....................~~~.....................","....................~~~.....................",".....................~~~....................","......................~~~...................",".......................~~~..................","........................~~~.................",".........................~~~................","..........................~~~...............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~.............."],"start":{"house":{"x":7,"y":17,"door":[1,0]},"work":{"x":14,"y":17,"door":[-1,0]}},"mainTool":"bridge","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,0,19,1],[1,1,19,1],[1,2,19,1],[1,3,19,1],[1,4,19,1],[1,5,19,1],[1,6,19,1],[1,7,19,1],[1,8,18,1],[1,9,18,1],[1,10,19,1],[1,11,20,1],[1,12,21,1],[1,13,22,1],[1,14,23,1],[1,15,24,1],[1,16,24,1],[1,17,24,1],[1,18,24,1],[1,19,24,1],[1,20,24,1],[1,21,24,1],[1,22,24,1],[1,23,24,1],[1,24,24,1],[1,25,24,1]]},{"name":"east","open":8,"rects":[[24,0,19,1],[24,1,19,1],[24,2,19,1],[24,3,19,1],[24,4,19,1],[24,5,19,1],[24,6,19,1],[24,7,19,1],[24,8,19,1],[24,9,19,1],[25,10,18,1],[26,11,17,1],[27,12,16,1],[28,13,15,1],[29,14,14,1],[30,15,13,1],[31,16,12,1],[31,17,12,1],[31,18,12,1],[31,19,12,1],[31,20,12,1],[31,21,12,1],[31,22,12,1],[31,23,12,1],[31,24,12,1],[31,25,12,1]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"bridge"}]},"ridge":{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","size":[44,26],"terrain":["............................................","............................................","............................................",".....................^^^....................",".....................^^^.........pp.........",".....................^^^.........pp.........",".......pp............^^^....................",".......pp............^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................","..........~~~........^^^....................","..........~~~........^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^...................."],"start":{"house":{"x":8,"y":12,"door":[1,0]},"work":{"x":15,"y":12,"door":[-1,0]}},"mainTool":"tunnel","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,1,19,24]]},{"name":"east","open":10,"rects":[[25,1,18,24]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"tunnel"}]},"sprawl":{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","size":[64,36],"start":{"house":{"x":5,"y":6,"door":[1,0]},"work":{"x":12,"y":6,"door":[-1,0]}},"mainTool":"highway","startRoad":80,"zones":[{"name":"nw","open":1,"rects":[[1,1,20,13]],"houseColours":["amber","pink","violet"],"workColours":["cyan","lime","pink"]},{"name":"ne","open":8,"rects":[[43,1,20,13]],"houseColours":["cyan","lime","amber"],"workColours":["amber","violet","pink"]},{"name":"se","open":15,"rects":[[43,21,20,14]],"houseColours":["violet","amber","cyan"],"workColours":["pink","lime","cyan"]},{"name":"sw","open":22,"rects":[[1,21,20,14]],"houseColours":["lime","pink","violet"],"workColours":["violet","amber","cyan"]}],"triggers":[{"when":"zoneOpens","zone":"ne","give":"highway"},{"when":"zoneOpens","zone":"se","give":"highway"},{"when":"zoneOpens","zone":"sw","give":"highway"},{"when":"zoneOpens","zone":"se","give":"bridge"},{"when":"zoneOpens","zone":"sw","give":"bridge"}],"terrain":["................................................................","................................................................","................................................................","................................................................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","................................................................","................................................................","............................................~~~.................","............................................~~~.................","................................................................","................................................................","................................................................","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","................................................................","................................................................","....................~~~~........................................","....................~~~~........................................","....................~~~~........................................","................................................................","................................................................","................................................................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","................................................................","................................................................","................................................................","................................................................"]}};
+globalThis.COMMUTE_MAPS = {"index":[{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","file":"plain.json","unlock":null},{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","file":"oldtown.json","unlock":{"after":"plain","days":25}},{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","file":"river.json","unlock":{"after":"oldtown","days":25}},{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","file":"ridge.json","unlock":{"after":"river","days":25}},{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","file":"sprawl.json","unlock":{"after":"ridge","days":25}}],"plain":{"id":"plain","name":"Plain town","blurb":"Flat land with a park in the middle. Learn the basics with traffic lights.","size":[40,24],"terrain":["........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................","........................................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................",".................pppppp.................","........................................","..............................~~~.......","..............................~~~.......","........................................","........................................","........................................","........................................","........................................","........................................"],"start":{"house":{"x":8,"y":11,"door":[1,0]},"work":{"x":15,"y":11,"door":[-1,0]}},"mainTool":"light","startRoad":44,"pool":["light","roundabout","highway","oneway","sign","fast","road"],"zones":[{"name":"town","open":1,"rects":[[1,1,38,22]]}],"triggers":[]},"oldtown":{"id":"oldtown","name":"Old town","blurb":"Tight blocks and many crossings. Roundabouts keep it moving.","size":[36,22],"terrain":["....................................","....................................","....................................","....pppp......pppp......pppp........","....pppp......pppp......pppp........","....pppp......pppp......pppp..ppp...","..............................ppp...","..............................ppp...",".................~~.................",".......ppp.......~~.................",".......ppp..................~~......",".......ppp..................~~......","....................................","....................................","...~~~.........pp.....ppp...........","...~~~.........pp.....ppp......ppp..","..........~~~.........ppp......ppp..","..........~~~..................ppp..","....pppp............~~....~~........","....pppp............~~....~~........","....................................","...................................."],"start":{"house":{"x":13,"y":11,"door":[1,0]},"work":{"x":20,"y":11,"door":[-1,0]}},"mainTool":"roundabout","startRoad":38,"zones":[{"name":"town","open":1,"rects":[[1,1,34,20]]}],"triggers":[]},"river":{"id":"river","name":"River city","blurb":"A river splits the town. Choose where to bridge it.","size":[44,26],"terrain":[".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................",".....................~~.....................","....................~~~.....................","....................~~~.....................",".....................~~~....................","......................~~~...................",".......................~~~..................","........................~~~.................",".........................~~~................","..........................~~~...............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~..............","..........................~~~~.............."],"start":{"house":{"x":7,"y":17,"door":[1,0]},"work":{"x":14,"y":17,"door":[-1,0]}},"mainTool":"bridge","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,0,19,1],[1,1,19,1],[1,2,19,1],[1,3,19,1],[1,4,19,1],[1,5,19,1],[1,6,19,1],[1,7,19,1],[1,8,18,1],[1,9,18,1],[1,10,19,1],[1,11,20,1],[1,12,21,1],[1,13,22,1],[1,14,23,1],[1,15,24,1],[1,16,24,1],[1,17,24,1],[1,18,24,1],[1,19,24,1],[1,20,24,1],[1,21,24,1],[1,22,24,1],[1,23,24,1],[1,24,24,1],[1,25,24,1]]},{"name":"east","open":8,"rects":[[24,0,19,1],[24,1,19,1],[24,2,19,1],[24,3,19,1],[24,4,19,1],[24,5,19,1],[24,6,19,1],[24,7,19,1],[24,8,19,1],[24,9,19,1],[25,10,18,1],[26,11,17,1],[27,12,16,1],[28,13,15,1],[29,14,14,1],[30,15,13,1],[31,16,12,1],[31,17,12,1],[31,18,12,1],[31,19,12,1],[31,20,12,1],[31,21,12,1],[31,22,12,1],[31,23,12,1],[31,24,12,1],[31,25,12,1]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"bridge"}]},"ridge":{"id":"ridge","name":"Ridge valley","blurb":"A hill ridge splits two valleys. Go round the north end or tunnel under.","size":[44,26],"terrain":["............................................","............................................","............................................",".....................^^^....................",".....................^^^.........pp.........",".....................^^^.........pp.........",".......pp............^^^....................",".......pp............^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................","..........~~~........^^^....................","..........~~~........^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^....................",".....................^^^...................."],"start":{"house":{"x":8,"y":12,"door":[1,0]},"work":{"x":15,"y":12,"door":[-1,0]}},"mainTool":"tunnel","startRoad":44,"zones":[{"name":"west","open":1,"rects":[[1,1,19,24]]},{"name":"east","open":10,"rects":[[25,1,18,24]]}],"triggers":[{"when":"zoneOpens","zone":"east","give":"tunnel"}]},"sprawl":{"id":"sprawl","name":"Sprawl","blurb":"Four far-apart neighbourhoods and a river. Tie them together with highways.","size":[64,36],"start":{"house":{"x":5,"y":6,"door":[1,0]},"work":{"x":12,"y":6,"door":[-1,0]}},"mainTool":"highway","startRoad":80,"askScale":1.6,"zones":[{"name":"nw","open":1,"rects":[[1,1,20,13]],"houseColours":["amber","pink","violet"],"workColours":["cyan","lime","pink"]},{"name":"ne","open":8,"rects":[[43,1,20,13]],"houseColours":["cyan","lime","amber"],"workColours":["amber","violet","pink"]},{"name":"se","open":15,"rects":[[43,21,20,14]],"houseColours":["violet","amber","cyan"],"workColours":["pink","lime","cyan"]},{"name":"sw","open":22,"rects":[[1,21,20,14]],"houseColours":["lime","pink","violet"],"workColours":["violet","amber","cyan"]}],"triggers":[{"when":"zoneOpens","zone":"ne","give":"highway"},{"when":"zoneOpens","zone":"se","give":"highway"},{"when":"zoneOpens","zone":"sw","give":"highway"},{"when":"zoneOpens","zone":"se","give":"bridge"},{"when":"zoneOpens","zone":"sw","give":"bridge"}],"terrain":["................................................................","................................................................","................................................................","................................................................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","...........................^^^^^^^^^............................","................................................................","................................................................","............................................~~~.................","............................................~~~.................","................................................................","................................................................","................................................................","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","................................................................","................................................................","....................~~~~........................................","....................~~~~........................................","....................~~~~........................................","................................................................","................................................................","................................................................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","............................^^^^^^^^^...........................","................................................................","................................................................","................................................................","................................................................"]}};
 
 // ---- src/render/palette.js ----
 const $m0 = (() => {
@@ -272,23 +272,23 @@ const $m2 = (() => {
   const HIGHWAY_RAMP = 1.5;
   const ROUTE_LOOKAHEAD = 6;       // tiles looked ahead for a car in front
 
-  // demand
-  const DEMAND_EVERY_S = 8;
-  const DEMAND_EVERY_UPGRADED_S = 5;
+  // demand (Ethan 2026-12-15: one simple rule the player can learn): every workplace
+  // asks for a car every ASK_EVERY_S, a little more often each day, the same for all.
+  // A car that arrives when none is asked for is stored (up to STORE_MAX) and the next
+  // ask uses it up.
+  const ASK_EVERY_S = 11;           // day 1
+  const ASK_FASTER_PER_DAY = 0.05;  // seconds off per day: 9 s by day 41, 8 s from day 61
+  const ASK_EVERY_MIN_S = 8;
+  const ASK_UPGRADED = 0.7;         // an upgraded workplace asks this much sooner
+  const STORE_MAX = 3;
   const UPGRADE_TRIPS = 150;
   const GRACE = 9;                 // waiting trips shown as dots before the ring starts filling
   const RING_FILL_PER_S = 0.006;   // per extra trip
   const RING_DRAIN_PER_S = 0.02;
   const STAY_S = 6;
   const REST_S = 3;
-  // A workplace asks for no more than its houses can serve: houses/workplaces of its
-  // colour * load / TRIP_CYCLE_S, capped by the 8 s / 5 s rule. Load ramps with the days.
-  const DEMAND_LOAD_BASE = 0.45;  // share of what a very good network could carry
-  const DEMAND_LOAD_PER_DAY = 0.009; // per 24 s day (0.015 per 40 s day before)
   const IDEAL_DETOUR = 1.3;        // a very good road is this much longer than the straight line
   const IDEAL_OVERHEAD_S = 1.5;    // starting, turning and crossings on a very good trip
-  const DEMAND_LOAD_MAX = 1.3;
-  const UPGRADED_BOOST = 1.25;
   const NEW_WORK_DELAY_S = 30;      // a new workplace asks for nothing for its first seconds
   const DISPATCH_EVERY = 10;       // a resting house looks for work every 0.5 s
   const WARN1 = 0.75;
@@ -351,7 +351,7 @@ const $m2 = (() => {
 
   // score
   const COMMUTE_EMA = 20;
-  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, CARD_ROLL, CARD_COUNT, FAST_SPEED, SIGN_LOOK, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, WORK_START_HOUSES, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
+  return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, ASK_EVERY_S, ASK_FASTER_PER_DAY, ASK_EVERY_MIN_S, ASK_UPGRADED, STORE_MAX, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, IDEAL_DETOUR, IDEAL_OVERHEAD_S, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, CARD_ROLL, CARD_COUNT, FAST_SPEED, SIGN_LOOK, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, WORK_START_HOUSES, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
 })();
 
 // ---- src/sim/rng.js ----
@@ -537,7 +537,7 @@ const $m4 = (() => {
       b = { id, x, y, colour, door: door.slice(), born, car: { st: 'home', t: 0, w: null, t0: 0 } };
       game.houses.push(b);
     } else {
-      b = { id, x, y, colour, door: door.slice(), ring: 0, trips: 0, tier: 1, born, demand: 0, dAcc: 0, warn: 0 };
+      b = { id, x, y, colour, door: door.slice(), ring: 0, trips: 0, tier: 1, born, demand: 0, dAcc: 0, store: 0, warn: 0 };
       game.works.push(b);
     }
     rebuildIndex(game);
@@ -1742,13 +1742,28 @@ const $m6 = (() => {
   return { transitionOK, edgeCost, findRoute };
 })();
 
-// ---- src/sim/insight.js ----
+// ---- src/sim/asks.js ----
 const $m7 = (() => {
+  const T = $m2;
+
+  // Seconds between a workplace's asks today: one rule for every workplace
+  // (Ethan 2026-12-15), a little sooner each day, sooner still once upgraded.
+  // A map may scale the whole curve (askScale) when its towns are far apart.
+  function askEvery(game, w) {
+    const base = Math.max(T.ASK_EVERY_MIN_S, T.ASK_EVERY_S - T.ASK_FASTER_PER_DAY * (game.time.day - 1));
+    return base * ((game.def && game.def.askScale) || 1) * (w.tier === 2 ? T.ASK_UPGRADED : 1);
+  }
+  return { askEvery };
+})();
+
+// ---- src/sim/insight.js ----
+const $m8 = (() => {
   // Read-only traffic insight for the player: where cars lose time, how each
   // workplace's trips are going, and why a run ended. Kept in runtime data only
   // (never saved, never read by the sim), so it cannot change how a run plays.
   const T = $m2;
   const { RT, tkey, doorTile } = $m4;
+  const { askEvery } = $m7;
 
   const FADE_S = 20;        // a jam shown on the map fades this long after cars stop waiting there
   const BLAME_S = 60;       // waiting counted against a workplace fades over about a minute
@@ -1875,7 +1890,7 @@ const $m7 = (() => {
       return { x: h.x, y: h.y, ok, road, other, ratio };
     });
     return {
-      id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), way: onTheWay(game).get(w.id) || 0, trips: w.trips,
+      id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), way: onTheWay(game).get(w.id) || 0, stored: w.store || 0, storeMax: T.STORE_MAX, every: askEvery(game, w), trips: w.trips,
       avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
       unconnected: houses.filter(h => !h.ok && !h.other).length, // can reach no workplace of their colour
       noRoad: houses.filter(h => !h.road).length,                 // nothing at the door yet
@@ -1936,12 +1951,13 @@ const $m7 = (() => {
 })();
 
 // ---- src/sim/demand.js ----
-const $m8 = (() => {
+const $m9 = (() => {
   // Workplace demand, rings, trips, houses and their cars, score.
   const T = $m2;
   const { RT, tkey, doorTile } = $m4;
   const { findRoute } = $m6;
-  const { noteTrip } = $m7;
+  const { noteTrip, onTheWay } = $m8;
+  const { askEvery } = $m7;
 
   function houseDoorKey(game, hid) {
     const h = RT(game).byId.get(hid);
@@ -1954,44 +1970,11 @@ const $m8 = (() => {
     return tkey(x, y);
   }
 
-  function demandLoad(game) {
-    const day = game.time.day;
-    return Math.min(T.DEMAND_LOAD_MAX, T.DEMAND_LOAD_BASE + T.DEMAND_LOAD_PER_DAY * (day - 1));
-  }
-
-  // Ideal round trip for one house serving this workplace: stay + rest + there
-  // and back along a straight line at full road speed, averaged over the
-  // houses of its colour. Demand is set against this, so a load of 1 is exactly
-  // what a perfect network could carry; a slower network falls behind sooner.
-  // Derived from buildings only (cached in runtime data, never saved).
-  function idealCycle(game, w) {
-    const rt = RT(game);
-    const ver = game.houses.length * 1000 + game.works.length;
-    if (rt.icVer !== ver) { rt.ic = new Map(); rt.icVer = ver; }
-    let v = rt.ic.get(w.id);
-    if (v === undefined) {
-      const hs = rt.housesByColour.get(w.colour) || [];
-      const [wx, wy] = doorTile(w);
-      let sum = 0;
-      for (const h of hs) { const [hx, hy] = doorTile(h); sum += Math.hypot(hx - wx, hy - wy); }
-      const trip = hs.length ? (sum / hs.length) * T.IDEAL_DETOUR / T.V_ROAD + T.IDEAL_OVERHEAD_S : 0;
-      v = T.STAY_S + T.REST_S + 2 * trip;
-      rt.ic.set(w.id, v);
-    }
-    return v;
-  }
-
-  // demand rate of one workplace in trips per second
+  // demand rate of one workplace in asks per second
   function demandRate(game, w) {
-    const rt = RT(game);
-    const H = (rt.housesByColour.get(w.colour) || []).length;
-    const W = (rt.worksByColour.get(w.colour) || []).length || 1;
-    const up = w.tier === 2;
-    const cap = 1 / (up ? T.DEMAND_EVERY_UPGRADED_S : T.DEMAND_EVERY_S);
-    const sup = demandLoad(game) * (H / W) / idealCycle(game, w) * (up ? T.UPGRADED_BOOST : 1);
     if (game.opts.flood) return 0.5;
     const mult = game.time.day <= game.boostUntil ? T.DOWNSIDE_A_DEMAND : 1;
-    return Math.min(cap, sup) * mult;
+    return mult / askEvery(game, w);
   }
 
   function ringStep(game, w, dt) {
@@ -2012,7 +1995,8 @@ const $m8 = (() => {
     const rt = RT(game), step = game.time.step, dt = T.DT;
     for (const w of game.works) {
       if (step - w.born >= T.secs(T.NEW_WORK_DELAY_S)) w.dAcc += demandRate(game, w) * dt;
-      while (w.dAcc >= 1) { w.dAcc -= 1; w.demand++; }
+      // a stored car covers the ask at once; otherwise it shows as a dot
+      while (w.dAcc >= 1) { w.dAcc -= 1; if (w.store > 0) w.store--; else w.demand++; }
       const before = w.ring;
       ringStep(game, w, dt);
       if (w.ring >= T.WARN2 && before < T.WARN2 && w.warn < 2) { w.warn = 2; game.events.push({ type: 'warn', workId: w.id, level: 2 }); }
@@ -2022,18 +2006,22 @@ const $m8 = (() => {
       if (w.ring >= 1 && !game.opts.noOver) { gameOver(game, w); if (game.over) return; }
     }
     const g = rt.graph;
+    let way = null; // cars already heading to each workplace, counted once a step when needed
     for (const h of game.houses) {
       const car = h.car;
       if ((step + h.id) % T.DISPATCH_EVERY !== 0) continue;
       if (car.st === 'home') {
-        if (step >= car.t) tryDispatch(game, rt, g, h);
+        if (step >= car.t) { way = way || onTheWay(game); tryDispatch(game, rt, g, h, way); }
       } else if (car.st === 'stay') {
         if (step >= car.t) tryBack(game, rt, g, h);
       }
     }
   }
 
-  function tryDispatch(game, rt, g, h) {
+  // A free car goes to the workplace of its colour with the most room for it:
+  // dots not yet covered by a car on the way, plus space in its store. None has
+  // room (all stores full and covered): it stays home.
+  function tryDispatch(game, rt, g, h, way) {
     const step = game.time.step;
     const hk = houseDoorKey(game, h.id);
     const hn = g.nodes.get(hk);
@@ -2042,12 +2030,13 @@ const $m8 = (() => {
     const [hx, hy] = doorTile(h);
     let best = null, bestV = -Infinity;
     for (const w of rt.worksByColour.get(h.colour) || []) {
-      if (w.demand < 1) continue;
+      const room = w.demand + T.STORE_MAX - (w.store || 0) - (way.get(w.id) || 0);
+      if (room < 1) continue;
       const wk = workDoorKey(game, w.id);
       if (!g.nodes.has(wk) || g.comp.get(wk) !== hc || wk === hk) continue;
       const [wx, wy] = doorTile(w);
       const dist = Math.hypot(wx - hx, wy - hy);
-      const v = w.demand / (1 + dist / T.V_ROAD / 10);
+      const v = room / (1 + dist / T.V_ROAD / 10);
       if (v > bestV + 1e-9) { bestV = v; best = w; }
     }
     if (!best) return;
@@ -2055,9 +2044,9 @@ const $m8 = (() => {
     const route = findRoute(game, hk, null, wk);
     if (!route || !route.length) { h.car.t = step + 40; return; }
     const [wx, wy] = doorTile(best);
-    // same "very good trip" as idealCycle: a trip this fast scores 1
+    // a very good trip (straight-ish road at full speed) scores 1
     const ideal = Math.max(1, Math.hypot(wx - hx, wy - hy)) * T.IDEAL_DETOUR / T.V_ROAD + T.IDEAL_OVERHEAD_S;
-    best.demand -= 1;
+    way.set(best.id, (way.get(best.id) || 0) + 1);
     h.car.st = 'launch'; h.car.w = best.id;
     game.launch.push({ id: h.id, colour: h.colour, hid: h.id, wid: best.id, phase: 'out', node: hk, rt: route, t0: step, ideal, ws: null });
   }
@@ -2081,8 +2070,6 @@ const $m8 = (() => {
     const rt = RT(game), step = game.time.step;
     const h = rt.byId.get(L.hid);
     if (L.phase === 'out') {
-      const w = rt.byId.get(L.wid);
-      if (w) w.demand += 1;
       if (h) { h.car.st = 'home'; h.car.t = step + 40; }
     } else if (h) { h.car.st = 'stay'; h.car.t = step + 40; }
   }
@@ -2090,10 +2077,6 @@ const $m8 = (() => {
   function onStrand(game, c) {
     const rt = RT(game), step = game.time.step;
     const h = rt.byId.get(c.hid);
-    if (c.phase === 'out') {
-      const w = rt.byId.get(c.wid);
-      if (w) w.demand += 1;
-    }
     if (h) { h.car.st = 'home'; h.car.t = step + T.secs(T.REST_S); }
   }
 
@@ -2110,25 +2093,28 @@ const $m8 = (() => {
       game.tripSum = (game.tripSum || 0) + dur;
       const n = Math.min(game.trips, T.COMMUTE_EMA);
       game.avgCommute = game.avgCommute + (dur - game.avgCommute) / n;
-      game.events.push({ type: 'arrive', colour: c.colour, workId: w.id });
+      // clears a dot, or is stored for the next ask
+      const stored = !(w.demand > 0);
+      if (stored) w.store = Math.min(T.STORE_MAX, (w.store || 0) + 1); else w.demand--;
+      game.events.push({ type: 'arrive', colour: c.colour, workId: w.id, stored });
       if (w.tier === 1 && w.trips >= T.UPGRADE_TRIPS) { w.tier = 2; game.events.push({ type: 'upgrade', workId: w.id }); }
       h.car = { st: 'stay', t: step + T.secs(T.STAY_S), w: w.id };
     } else {
       h.car = { st: 'home', t: step + T.secs(T.REST_S), w: null };
     }
   }
-  return { houseDoorKey, workDoorKey, demandLoad, idealCycle, demandRate, ringStep, demandStep, onLaunched, onLaunchFail, onStrand, onArrive };
+  return { houseDoorKey, workDoorKey, demandRate, ringStep, demandStep, onLaunched, onLaunchFail, onStrand, onArrive };
 })();
 
 // ---- src/sim/traffic.js ----
-const $m9 = (() => {
+const $m10 = (() => {
   // Cars, following, crossings, reservations, lights, roundabouts, gridlock check.
   const T = $m2;
   const { RT, tkey, doorTile } = $m4;
   const { buildGraph, conflicts, moveFactor, movePoint, angleIdx } = $m5;
   const { findRoute } = $m6;
-  const { noteWait } = $m7;
-  const { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } = $m8;
+  const { noteWait } = $m8;
+  const { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } = $m9;
 
   const R = T.STOP_D;
   // per-lane stop line and release distance (longer at merges, see markMerges)
@@ -2274,8 +2260,6 @@ const $m9 = (() => {
       r = findRoute(game, nodeKey, inId, home) || findRoute(game, nodeKey, null, home);
       if (r) {
         c.phase = 'back'; c.rt = r; c.nr = false;
-        const w = rt.byId.get(c.wid);
-        if (w) w.demand += 1;
         const h = rt.byId.get(c.hid);
         if (h) h.car.st = 'back';
         return true;
@@ -2927,11 +2911,10 @@ const $m9 = (() => {
 })();
 
 // ---- src/render/render.js ----
-const $m10 = (() => {
+const $m11 = (() => {
   const { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } = $m0;
-  const { GRACE } = $m2;
-  const { drawPose } = $m9;
-  const { onTheWay } = $m7;
+  const { GRACE, STORE_MAX } = $m2;
+  const { drawPose } = $m10;
 
   const TAU = Math.PI * 2;
   const DOTS = GRACE;           // waiting-trip dots before the ring starts
@@ -3415,20 +3398,21 @@ const $m10 = (() => {
     function drawRingsAndLabels(game, now, zoom) {
       const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
       ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const k = Math.max(1, .8 / zoom), way = onTheWay(game);
+      const k = Math.max(1, .8 / zoom);
       for (const w of game.works) {
         const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
         const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
         // Dots and ring keep a size on screen however far out the camera is, so
         // a workplace in trouble can be found from across the map (art.md rule 4).
-        // One dot per car the workplace is waiting for: trips not sent yet plus cars on the
-        // way (Ethan 2026-12-15). A dot grows in when a trip is asked for and pops when its car arrives.
-        const dots = Math.min(DOTS, Math.max(0, w.demand | 0) + (way.get(w.id) || 0)), dr = Math.max(3.5, 4.5 / zoom), rw = Math.max(3.5, 4 / zoom);
+        // One dot per car the workplace has asked for and not yet had (Ethan 2026-12-15):
+        // a dot grows in at each ask and pops when a car arrives. More than 9 fills the ring.
+        const dots = Math.min(DOTS, Math.max(0, w.demand | 0)), dr = Math.max(3.5, 4.5 / zoom), rw = Math.max(3.5, 4 / zoom);
         let ds = st.dots.get(w.id);
         if (!ds) { ds = { n: 0, born: [], pops: [] }; st.dots.set(w.id, ds); }
         if (dots > ds.n) for (let i = ds.n; i < dots; i++) ds.born[i] = now;
         else if (dots < ds.n) for (let i = dots; i < ds.n; i++) ds.pops.push({ i, t: now });
         ds.n = dots; if (ds.pops.length) ds.pops = ds.pops.filter((p) => now - p.t < 400);
+        drawStore(w, ds, cx, cy, c, e, now, Math.min(1.4, k));
         const slot = (i) => { const a = -Math.PI / 2 + (i + .5) * TAU / DOTS; return [cx + Math.cos(a) * R, cy + Math.sin(a) * R]; };
         ctx.save(); ctx.globalAlpha = e;
         // the track: faint white when nothing waits, the workplace's colour once trips do
@@ -3468,6 +3452,32 @@ const $m10 = (() => {
         ctx.fillStyle = isNew ? c : C.text; ctx.fillText(label, 0, .5);
         ctx.restore(); ctx.restore();
       }
+    }
+
+    // Stored cars (arrived with no dot to clear; the next ask uses one): small parked
+    // cars along the bottom of the workplace, with faint empty spaces up to the limit.
+    function drawStore(w, ds, cx, cy, c, e, now, kk) {
+      const n = Math.min(STORE_MAX, w.store || 0);
+      if (ds.sn == null) { ds.sn = n; ds.sborn = []; ds.sgone = []; }
+      if (n > ds.sn) for (let i = ds.sn; i < n; i++) ds.sborn[i] = now;
+      else if (n < ds.sn) for (let i = n; i < ds.sn; i++) ds.sgone.push({ i, t: now });
+      ds.sn = n; if (ds.sgone.length) ds.sgone = ds.sgone.filter((p) => now - p.t < 450);
+      // a little bigger when zoomed out, like the dots, but kept inside the building
+      const pw = T * .26 * kk, ph = T * .15 * kk, y = cy + T * .56, at = (i) => cx + (i - (STORE_MAX - 1) / 2) * T * .34 * kk;
+      ctx.save(); ctx.globalAlpha = e;
+      ctx.strokeStyle = c + '55'; ctx.lineWidth = 1.2;
+      for (let i = n; i < STORE_MAX; i++) { ctx.beginPath(); ctx.roundRect(at(i) - pw / 2, y - ph / 2, pw, ph, 2); ctx.stroke(); }
+      ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+      for (let i = 0; i < n; i++) {
+        const s = .5 + .5 * ease((now - (ds.sborn[i] ?? 0)) / 250);
+        ctx.beginPath(); ctx.roundRect(at(i) - pw * s / 2, y - ph * s / 2, pw * s, ph * s, 2); ctx.fill();
+      }
+      // one used up by an ask: it lifts and fades
+      for (const g of ds.sgone) {
+        const q = (now - g.t) / 450; ctx.globalAlpha = e * (1 - q);
+        ctx.beginPath(); ctx.roundRect(at(g.i) - pw / 2, y - ph / 2 - q * T * .25, pw, ph, 2); ctx.fill();
+      }
+      ctx.restore();
     }
 
     // ---------- preview and tutorial ----------
@@ -3643,7 +3653,7 @@ const $m10 = (() => {
 })();
 
 // ---- src/input/input.js ----
-const $m11 = (() => {
+const $m12 = (() => {
   // Pointer input: drawing, erasing, tool previews, camera pan and zoom, undo history.
   // hooks: gesture(), active() -> bool, build(kind), tip(text|null, sx, sy), changed()
   const { doorTile } = $m4;
@@ -4089,7 +4099,7 @@ const $m11 = (() => {
 })();
 
 // ---- src/audio/audio.js ----
-const $m12 = (() => {
+const $m13 = (() => {
   // Web Audio synth, no files (notes/art.md, Sound). One master volume.
   const NOTE = { amber: 523.25, cyan: 587.33, pink: 659.25, lime: 783.99, violet: 880 }; // C major pentatonic
 
@@ -4170,7 +4180,7 @@ const $m12 = (() => {
 })();
 
 // ---- src/ui/icons.js ----
-const $m13 = (() => {
+const $m14 = (() => {
   // Small tray icons (24px) and large card icons (64px), line style per art.md.
   const TRAY = {
     road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20 L10 4 M20 20 L14 4"/><path d="M12 7v2 M12 12v2 M12 17v2" stroke-width="1.6"/></svg>',
@@ -4202,8 +4212,8 @@ const $m13 = (() => {
 })();
 
 // ---- src/ui/hud.js ----
-const $m14 = (() => {
-  const { TRAY, PLAY, GEAR, LABEL } = $m13;
+const $m15 = (() => {
+  const { TRAY, PLAY, GEAR, LABEL } = $m14;
 
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const dayName = i => DAYS[((i % 7) + 7) % 7];
@@ -4287,9 +4297,9 @@ const $m14 = (() => {
 })();
 
 // ---- src/ui/screens.js ----
-const $m15 = (() => {
-  const { CARD } = $m13;
-  const { dayName, fmtNum } = $m14;
+const $m16 = (() => {
+  const { CARD } = $m14;
+  const { dayName, fmtNum } = $m15;
   const { C } = $m0;
   const { WEEKLY_ROAD: WEEKLY } = $m2;
 
@@ -4298,7 +4308,7 @@ const $m15 = (() => {
   const HOW = [
     ['Roads', 'Drag to draw road from a house to a workplace of the same colour. Cars drive on their own. You only have so many road tiles, and erasing gives them back.'],
     ['Houses and workplaces', 'Each house sends a car to a workplace of its colour, then home. Match them by colour and by the mark in the middle.'],
-    ['Dots and rings', 'Each dot around a workplace is a car it is waiting for, and it clears when that car arrives. When more than nine trips have no car on the way yet, a ring starts to fill; it drains as cars arrive. Over three quarters it turns red and pulses. A full ring ends the run.'],
+    ['Dots and rings', 'Every workplace asks for a car every 11 s (slower on Sprawl, where towns are far apart), a little more often each day; point at one to see its time. Each ask adds a dot, and a car arriving clears one. A car that arrives with no dot to clear is stored (up to three, shown along the bottom) and covers the next ask. More than nine dots and the ring starts to fill; it drains once they are cleared. Over three quarters it turns red and pulses. A full ring ends the run.'],
     ['Days', 'A new building shows up every day. Last as many days as you can. Your score counts quick trips more.'],
     ['Cards', 'On the first trip, then every Sunday, pick one of three cards. Each gives a tool or road. A red line is a catch.'],
     ['Traffic light', 'Click a crossing. It turns green for whichever side has cars waiting, with a short stop between.'],
@@ -4404,7 +4414,7 @@ const $m15 = (() => {
 })();
 
 // ---- src/ui/store.js ----
-const $m16 = (() => {
+const $m17 = (() => {
   // Browser storage. Every access is wrapped; the game works without it.
   const PK = 'commute.progress', RK = 'commute.resume';
   // Save format version. A save with no v is v1 (older saves are kept); a newer v is ignored.
@@ -4437,7 +4447,7 @@ const $m16 = (() => {
 })();
 
 // ---- src/sim/cards.js ----
-const $m17 = (() => {
+const $m18 = (() => {
   // Offers, pools, triggers and downsides.
   const T = $m2;
   const { rnd, rint, shuffle } = $m3;
@@ -4557,16 +4567,16 @@ const $m17 = (() => {
 })();
 
 // ---- src/sim/game.js ----
-const $m18 = (() => {
+const $m19 = (() => {
   // One step of the whole sim; actions; serialise / load. No DOM, deterministic.
   const T = $m2;
   const { makeRng } = $m3;
   const { RT, setRT, makeRT, rebuildIndex, addBuilding, computeReach, spawnDay, fireTriggers } = $m4;
   const { rebuildAdj, runAction } = $m5;
-  const { refreshGraph, trafficStep } = $m9;
-  const { demandStep } = $m8;
-  const insight = $m7;
-  const { openOffer, checkPick, applyPick } = $m17;
+  const { refreshGraph, trafficStep } = $m10;
+  const { demandStep } = $m9;
+  const insight = $m8;
+  const { openOffer, checkPick, applyPick } = $m18;
 
   const STEP_MS = T.STEP_MS;
 
@@ -4602,6 +4612,7 @@ const $m18 = (() => {
         zones: JSON.parse(JSON.stringify(map.zones || [])),
         triggers: JSON.parse(JSON.stringify(map.triggers || [])),
         pool: map.pool ? map.pool.slice() : null,
+        askScale: map.askScale || 1, // a map with far-apart towns asks more slowly
       },
       links: [], tunnels: [], highways: [], bridges: [], lights: [], roundabouts: [], signs: [],
       houses: [], works: [], cars: [], launch: [],
@@ -4709,7 +4720,7 @@ const $m18 = (() => {
 })();
 
 // ---- src/net/session.js ----
-const $m19 = (() => {
+const $m20 = (() => {
   // Co-op lockstep (P-27). One host decides the order of every player action;
   // every copy of the game applies the same actions between the same sim steps,
   // so all copies stay identical (the sim is deterministic and only act() and
@@ -4846,7 +4857,7 @@ const $m19 = (() => {
 })();
 
 // ---- src/net/transport.js ----
-const $m20 = (() => {
+const $m21 = (() => {
   // Ways for copies of the game to talk. Each is { send(msg), onMessage(fn), close() }
   // and delivers one sender's messages in order.
 
@@ -4884,17 +4895,17 @@ const $m20 = (() => {
 // ---- src/main.js ----
 (async () => {
   const { Camera } = $m1;
-  const { createRenderer } = $m10;
+  const { createRenderer } = $m11;
   const { T, COLOUR_NAMES, doorTile } = $m0;
-  const { createInput } = $m11;
-  const { createAudio } = $m12;
-  const { createHud } = $m14;
-  const { createScreens } = $m15;
-  const { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress } = $m16;
-  const sim = $m18;
+  const { createInput } = $m12;
+  const { createAudio } = $m13;
+  const { createHud } = $m15;
+  const { createScreens } = $m16;
+  const { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress } = $m17;
+  const sim = $m19;
   const { UNLOCK_DAY: T_UNLOCK } = $m2;
-  const { createHost, createGuest, hashGame } = $m19;
-  const { tabsTransport } = $m20;
+  const { createHost, createGuest, hashGame } = $m20;
+  const { tabsTransport } = $m21;
 
   const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
@@ -5132,8 +5143,9 @@ const $m20 = (() => {
     const fo = sim.workInfo(g, w.id);
     if (!fo) return none();
     const name = COLOUR_NAMES[fo.colour] || '';
-    const need = fo.waiting + fo.way;
-    const lines = [`<b>${name} workplace</b>`, `Waiting for ${need} car${need === 1 ? '' : 's'}, ${fo.way} on the way · ${fo.trips} done`];
+    const cars = (n) => `${n} car${n === 1 ? '' : 's'}`, way = fo.way ? ` · ${fo.way} on the way` : '';
+    const lines = [`<b>${name} workplace</b>`, `Wants a car every ${Math.round(fo.every * 10) / 10} s · ${fo.trips} done`,
+      fo.waiting ? `Waiting for ${cars(fo.waiting)}${way}` : `Nothing waiting · ${fo.stored} of ${fo.storeMax} stored${way}`];
     if (fo.avg != null) {
       const r = fo.avg / Math.max(0.5, fo.ideal);
       lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));

@@ -44,6 +44,7 @@ export function createGame(map, seed, opts = {}) {
       zones: JSON.parse(JSON.stringify(map.zones || [])),
       triggers: JSON.parse(JSON.stringify(map.triggers || [])),
       pool: map.pool ? map.pool.slice() : null,
+      askScale: map.askScale || 1, // a map with far-apart towns asks more slowly
     },
     links: [], tunnels: [], highways: [], bridges: [], lights: [], roundabouts: [], signs: [],
     houses: [], works: [], cars: [], launch: [],

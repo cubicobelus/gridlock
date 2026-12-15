@@ -150,8 +150,6 @@ function planCar(game, rt, c, nodeKey, inEdge) {
     r = findRoute(game, nodeKey, inId, home) || findRoute(game, nodeKey, null, home);
     if (r) {
       c.phase = 'back'; c.rt = r; c.nr = false;
-      const w = rt.byId.get(c.wid);
-      if (w) w.demand += 1;
       const h = rt.byId.get(c.hid);
       if (h) h.car.st = 'back';
       return true;
