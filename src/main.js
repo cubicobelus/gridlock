@@ -116,7 +116,7 @@ function autoCam(g, now) {
   const fresh = [...g.houses.slice(run.nh), ...g.works.slice(run.nw)];
   run.nh = g.houses.length; run.nw = g.works.length;
   if (fresh.some(b => { const [a, c, d, e] = boxOf(b); return !cam.shows(a - 1, c - 1, d + 1, e + 1, PAD_TOP, PAD_BOTTOM); })) run.refocus = true;
-  if (run.refocus && !input.drawing && (run.follow || now - run.camAt > AUTO_IDLE_MS)) {
+  if (run.refocus && !input.stroking && (run.follow || now - run.camAt > AUTO_IDLE_MS)) {
     run.refocus = false; run.follow = true; frameTown(1500);
   }
 }
@@ -290,7 +290,10 @@ function peerCursors(now) {
 }
 function frame(now) {
   const dt = Math.min(100, now - last); last = now;
-  cam.update(dt);
+  // The camera holds still while a button is held on the map: a camera easing
+  // (the opening zoom, the auto camera) moved the map under the cursor, so a road
+  // drawn in the first second of a run bent or stopped short. It carries on after.
+  if (!input.stroking) cam.update(dt);
   if (!run && coop && coop.role === 'guest') coop.pump(0);   // the host's game arrives
   if (run) {
     tick(dt, now);

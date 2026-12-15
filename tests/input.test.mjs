@@ -103,3 +103,15 @@ test('letting go finishes the road to the tile under the cursor', () => {
   }
   assert.equal(miss, 0);
 });
+
+test('a slow diagonal drag pressed near a tile corner starts on its line (not one tile off)', () => {
+  // pressed at the bottom-left of tile (6,3) and dragged slowly down-right: the first
+  // step used to go straight down, and the whole road ran one tile off with a kink
+  for (const [ox, oy, dx, dy] of [[-.35, .35, 1, 1], [.35, -.35, 1, 1], [-.35, -.35, -1, 1], [.35, .35, 1, -1]]) {
+    const { g, drag } = setup();
+    const s = [6 + (dx < 0 ? 4 : 0), 3 + (dy < 0 ? 4 : 0)];
+    drag([[s[0] + ox, s[1] + oy], [s[0] + 4 * dx + ox, s[1] + 4 * dy + oy]], 60);
+    assert.equal(g.links.length, 4, JSON.stringify(g.links.map(l => [l.a, l.b])));
+    for (let i = 0; i < 4; i++) assert.ok(joined(g, [s[0] + i * dx, s[1] + i * dy], [s[0] + (i + 1) * dx, s[1] + (i + 1) * dy]), 'step ' + i);
+  }
+});

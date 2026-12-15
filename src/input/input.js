@@ -166,8 +166,12 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
       }
     }
     if (st.lock && lockedAdvance(g, st, cx, cy, sx, sy)) return;
-    // the first tile waits until the heading is known, so a stroke starts on its line
-    if (!st.did && Math.hypot(cx - (st.last[0] + .5), cy - (st.last[1] + .5)) < HEAD_LEN) return;
+    // The first tile waits until the mouse has moved far enough for its heading to
+    // be known (and the snap above to lock on), so a stroke starts on its line.
+    // Measured from where the drag began, not the tile centre: pressed near a
+    // corner, the centre lies off the line and a slow diagonal drag used to take
+    // a straight first step and run one tile off. On release the end is known.
+    if (!st.did && !st.final && Math.hypot(cx - tr[0][0], cy - tr[0][1]) < HEAD_LEN) return;
     let guard = 0;
     while (guard++ < 80) {
       const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
@@ -307,7 +311,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
     if (e.button !== 0 && e.pointerType !== 'touch') return;
     const tool = S.tool;
-    if (tool === 'road') S.stroke = { kind: 'road', last: roadStart(g, t), from: buildingOn(g, t), tiles: [], did: false, id: e.pointerId };
+    if (tool === 'road') { const [wx, wy] = cam.toWorld(sx, sy); S.stroke = { kind: 'road', last: roadStart(g, t), from: buildingOn(g, t), tiles: [], did: false, id: e.pointerId, trail: [[wx / 32, wy / 32]] }; }
     else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
     else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') S.stroke = { kind: 'click', t, id: e.pointerId };
     else if (PAINT[tool]) S.stroke = { kind: 'paint', last: t, mode: null, done: [], id: e.pointerId };
@@ -429,6 +433,8 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     get preview() { return S.preview; },
     // true while a build stroke (road, bridge, tunnel, highway) is held down
     get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box' || S.stroke.kind === 'paint'); },
+    // a button is held on the map (any tool, erase drags too; not a highway waiting for its end click)
+    get stroking() { return !!S.stroke && !S.stroke.pending; },
     // a highway start is placed and waits for a click on its end
     get pendingLine() { return !!S.stroke && !!S.stroke.pending; },
     get mouse() { return S.mouse; },
