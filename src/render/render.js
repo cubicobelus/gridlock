@@ -1,5 +1,6 @@
 import { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } from './palette.js';
 import { GRACE } from '../tuning.js';
+import { drawPose } from '../sim/traffic.js';
 
 const TAU = Math.PI * 2;
 const DOTS = GRACE;           // waiting-trip dots before the ring starts
@@ -41,7 +42,9 @@ export function createRenderer(canvas) {
     st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.roadSig = ''; st.ghostInit = false;
     if (game) { for (const h of game.houses) st.seen.set('h' + h.id, -1e9); for (const w of game.works) st.seen.set('w' + w.id, -1e9); }
   }
-  function snapshot(game) { st.prev.clear(); for (const c of game.cars) st.prev.set(c.id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy }); }
+  // a car's drawn pose: rounded through turns (drawPose), else the sim's own
+  const poseOf = (game, c) => drawPose(game, c) || c;
+  function snapshot(game) { st.prev.clear(); for (const c of game.cars) { const p = poseOf(game, c); st.prev.set(c.id, { x: p.x, y: p.y, dx: p.dx, dy: p.dy }); } }
   const pulse = (workId, now) => st.pulses.set(workId, now);
   const markNew = (workId) => st.newWorks.add(workId);
 
@@ -362,8 +365,8 @@ export function createRenderer(canvas) {
     for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(-4.7, s, brake ? 1.45 : .9, 0, TAU); ctx.fill(); }
     ctx.restore();
   }
-  function carState(c, alpha) {
-    const p = st.prev.get(c.id);
+  function carState(game, car, alpha) {
+    const p = st.prev.get(car.id), c = poseOf(game, car);
     if (!p || alpha >= 1 || Math.abs(p.x - c.x) + Math.abs(p.y - c.y) > 2) return { x: c.x, y: c.y, dx: c.dx, dy: c.dy };
     let dx = p.dx + (c.dx - p.dx) * alpha, dy = p.dy + (c.dy - p.dy) * alpha; const l = Math.hypot(dx, dy) || 1;
     return { x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha, dx: dx / l, dy: dy / l };
@@ -371,7 +374,7 @@ export function createRenderer(canvas) {
   function drawCars(game, layerSet, alpha, now) {
     for (const c of game.cars) {
       if (!layerSet.includes(c.layer)) continue;
-      const s = carState(c, alpha), off = c.layer === 'highway' ? (c.ln ? HLANE2 : HLANE) : LANE;
+      const s = carState(game, c, alpha), off = c.layer === 'highway' ? (c.ln ? HLANE2 : HLANE) : LANE;
       const px = s.x * T - s.dy * off, py = s.y * T + s.dx * off;
       if (c.layer === 'tunnel') { ctx.globalAlpha = .12; ctx.drawImage(sprites.ghost, px - 9, py - 9, 18, 18); ctx.globalAlpha = 1; continue; }
       const born = st.seen.get('c' + c.id), age = born == null ? 1e9 : now - born;
@@ -385,7 +388,7 @@ export function createRenderer(canvas) {
       if (!st.seen.has('c' + c.id)) st.seen.set('c' + c.id, st.ghostInit ? now : -1e9);
     }
     for (const [id, c] of st.last) if (!cur.has(id)) { st.seen.delete('c' + id); if (c.layer !== 'tunnel') st.ghosts.push({ ...c, t0: now }); }
-    st.last.clear(); for (const [id, c] of cur) st.last.set(id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy, colour: c.colour, layer: c.layer, ln: c.ln, braking: false });
+    st.last.clear(); for (const [id, c] of cur) { const p = poseOf(game, c); st.last.set(id, { x: p.x, y: p.y, dx: p.dx, dy: p.dy, colour: c.colour, layer: c.layer, ln: c.ln, braking: false }); }
     st.ghostInit = true;
     if (st.ghosts.length > 80) st.ghosts.splice(0, st.ghosts.length - 80);
   }

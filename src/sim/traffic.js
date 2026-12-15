@@ -694,6 +694,39 @@ export function trafficStep(game) {
   if (step % T.GRIDLOCK_EVERY === 0) gridlockCheck(game);
 }
 
+// ---------- where to draw a car (drawing only; the sim keeps straight paths) ----------
+// Through a turn a car follows the curve render.js draws a bend with: a
+// quadratic from the middle of the edge in, bent at the tile centre, to the
+// middle of the edge out. The renderer offsets it into the lane, so the car
+// keeps to its side of the road instead of pivoting on the tile centre.
+// Returns { x, y, dx, dy } on the road's centre line, or null for the plain pose.
+const isRoad = (e) => e && e.kind === 'link' && e.layer === 'surface';
+export function drawPose(game, c) {
+  if (c.gh) return null;
+  const g = RT(game).graph, e = g && g.edges.get(c.e);
+  if (!isRoad(e)) return null;
+  let pin, hin, pout, hout, nx, ny, u;
+  if (c.s > e.len / 2) {
+    const nxt = c.rt.length ? g.edges.get(c.rt[0]) : null;
+    if (!isRoad(nxt)) return null;
+    pin = [e.dx, e.dy]; hin = e.len / 2; pout = [nxt.dx, nxt.dy]; hout = nxt.len / 2;
+    nx = e.fx + 0.5 + e.dx * e.len; ny = e.fy + 0.5 + e.dy * e.len; u = c.s - hin;
+  } else {
+    if (c.pdx === e.dx && c.pdy === e.dy) return null;
+    const n = g.nodes.get(e.from);
+    const prev = n && n.in.find((x) => isRoad(x) && Math.abs(x.dx - c.pdx) < 1e-9 && Math.abs(x.dy - c.pdy) < 1e-9);
+    if (!prev) return null;
+    pin = [prev.dx, prev.dy]; hin = prev.len / 2; pout = [e.dx, e.dy]; hout = e.len / 2;
+    nx = e.fx + 0.5; ny = e.fy + 0.5; u = hin + c.s;
+  }
+  if (pin[0] * pout[0] + pin[1] * pout[1] < -0.9) return null; // a U-turn: no curve to follow
+  const t = Math.max(0, Math.min(1, u / (hin + hout))), v = 1 - t;
+  const ax = -pin[0] * hin, ay = -pin[1] * hin, bx = pout[0] * hout, by = pout[1] * hout; // ends, from the tile centre
+  const hx = v * pin[0] * hin + t * pout[0] * hout, hy = v * pin[1] * hin + t * pout[1] * hout;
+  const l = Math.hypot(hx, hy) || 1;
+  return { x: nx + v * v * ax + t * t * bx, y: ny + v * v * ay + t * t * by, dx: hx / l, dy: hy / l };
+}
+
 // ---------- checks used by tests and the headless runner ----------
 function lanePos(rt, c) {
   const e = edgeOf(rt, c);

@@ -354,669 +354,8 @@ const $m2 = (() => {
   return { STEP_MS, DT, DAY_S, STEPS_PER_DAY, secs, V_ROAD, V_HIGHWAY, ACCEL, BRAKE, BRAKE_COMFORT, MIN_GAP, HARD_GAP, TURN_FACTOR, TURN_FACTOR_WIDE, MERGES, MERGE_ANY, ROUNDABOUT_FACTOR, ROUNDABOUT_HOLD_S, ARRIVE_SPEED, ZONE_R, LANE_OFFSET, CAR_HALF, STOP_D, TUNNEL_RAMP, HIGHWAY_RAMP, ROUTE_LOOKAHEAD, DEMAND_EVERY_S, DEMAND_EVERY_UPGRADED_S, UPGRADE_TRIPS, GRACE, RING_FILL_PER_S, RING_DRAIN_PER_S, STAY_S, REST_S, DEMAND_LOAD_BASE, DEMAND_LOAD_PER_DAY, IDEAL_DETOUR, IDEAL_OVERHEAD_S, DEMAND_LOAD_MAX, UPGRADED_BOOST, NEW_WORK_DELAY_S, DISPATCH_EVERY, WARN1, WARN2, WAIT_SNAP_EVERY, LIGHT_COST_S, ROUNDABOUT_COST_S, CROSSING_COST_S, STOP_DWELL_S, STOP_V, REROUTE_S, STRAND_S, LIGHT_MIN_GREEN_S, LIGHT_MAX_GREEN_S, LIGHT_GAP_S, GRIDLOCK_EVERY, GRIDLOCK_LOOP_S, START_ROAD, CARD_ROAD, CARD_ROLL, CARD_COUNT, FAST_SPEED, SIGN_LOOK, WEEKLY_ROAD, BRIDGE_MAX_WATER, TUNNEL_MAX, HIGHWAY_MIN, HIGHWAY_MAX, OFFER_SIZE, DOWNSIDE_CHANCE, MAIN_TOOL_WEIGHT, DOWNSIDE_A_ROAD, DOWNSIDE_A_DEMAND, DOWNSIDE_A_DAYS, DOWNSIDE_B_TOOLS, DOWNSIDE_B_BUILDINGS, COLOUR_DAYS, COLOURS, WORK_EVERY, BUILDINGS_PER_DAY, UNLOCK_DAY, HOUSES_PER_WORK, WORK_START_HOUSES, TRIGGER_ZONE_WORK_DELAY, SPAWN_NEAR_ANY, HOUSE_FROM_WORK, WORK_FROM_HOUSES, COMMUTE_EMA };
 })();
 
-// ---- src/render/render.js ----
-const $m3 = (() => {
-  const { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } = $m0;
-  const { GRACE } = $m2;
-
-  const TAU = Math.PI * 2;
-  const DOTS = GRACE;           // waiting-trip dots before the ring starts
-  const P = (x, y) => [(x + .5) * T, (y + .5) * T];
-
-  function glowSprite(color, r) {
-    const s = Math.ceil(r * 2 * 3), c = document.createElement('canvas');
-    c.width = c.height = s;
-    const g = c.getContext('2d'), gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, s, s);
-    return c;
-  }
-  function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-  const tcell = (m, x, y) => (x < 0 || y < 0 || x >= m.w || y >= m.h) ? '#' : (m.terrain[y][x] || '#');
-
-  function createRenderer(canvas) {
-    // desynchronized: low-latency canvas, so the hover box keeps up with the real mouse
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-    let dpr = 1, vw = 800, vh = 600;
-    const sprites = {
-      head: glowSprite('rgba(255,241,193,.75)', 5), tail: glowSprite('rgba(255,75,58,.8)', 5),
-      ghost: glowSprite('rgba(255,255,255,.5)', 6),
-    };
-    const st = {
-      prev: new Map(), last: new Map(), ghosts: [], seen: new Map(), pulses: new Map(),
-      newWorks: new Set(), roadSig: '', road: null, mapKey: null,
-    };
-    const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
-
-    function resize() {
-      // capped at 2: 2.5 drew 56% more pixels for little gain (P-12)
-      dpr = Math.min(window.devicePixelRatio || 1, 2); vw = window.innerWidth; vh = window.innerHeight;
-      canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
-      canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
-      return [vw, vh];
-    }
-    function reset(game) {
-      st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.roadSig = ''; st.ghostInit = false;
-      if (game) { for (const h of game.houses) st.seen.set('h' + h.id, -1e9); for (const w of game.works) st.seen.set('w' + w.id, -1e9); }
-    }
-    function snapshot(game) { st.prev.clear(); for (const c of game.cars) st.prev.set(c.id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy }); }
-    const pulse = (workId, now) => st.pulses.set(workId, now);
-    const markNew = (workId) => st.newWorks.add(workId);
-
-    // ---------- terrain ----------
-    function rr(x, y, w, h, rad) { ctx.beginPath(); if (rad.some(Boolean)) ctx.roundRect(x, y, w, h, rad); else ctx.rect(x, y, w, h); }
-    function drawTerrain(game, x0, y0, x1, y1, zoom, now) {
-      const m = game.map, R = 11;
-      const radii = (same, x, y, e) => {
-        const u = same(x, y - 1), d = same(x, y + 1), l = same(x - 1, y), r = same(x + 1, y);
-        const q = (a, b, dg) => (!a && !b && !dg) ? R + e : 0;
-        return [q(u, l, same(x - 1, y - 1)), q(u, r, same(x + 1, y - 1)), q(d, r, same(x + 1, y + 1)), q(d, l, same(x - 1, y + 1))];
-      };
-      // ground and edge tiles
-      ctx.fillStyle = C.bg; ctx.fillRect(0, 0, m.w * T, m.h * T);
-      ctx.fillStyle = C.edgeTile;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tcell(m, x, y) === '#' && x >= 0 && y >= 0 && x < m.w && y < m.h) ctx.fillRect(x * T, y * T, T, T);
-      // parks
-      const isP = (x, y) => tcell(m, x, y) === 'p';
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        if (!isP(x, y)) continue;
-        ctx.fillStyle = C.park; rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isP, x, y, .5)); ctx.fill();
-      }
-      ctx.fillStyle = C.tree;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        if (!isP(x, y)) continue;
-        for (let i = 0; i < 2; i++) { const a = hash(x * 3 + i, y), b = hash(x, y * 3 + i + 7); ctx.beginPath(); ctx.arc((x + .2 + a * .6) * T, (y + .2 + b * .6) * T, 3.5 + hash(x + i, y + 5) * 2.5, 0, TAU); ctx.fill(); }
-      }
-      // hills
-      const isH = (x, y) => tcell(m, x, y) === '^';
-      ctx.fillStyle = C.hill;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        if (!isH(x, y)) continue;
-        rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isH, x, y, .5)); ctx.fill();
-      }
-      ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1; ctx.lineCap = 'round';
-      for (const k of [7, 13]) {
-        ctx.beginPath();
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-          if (!isH(x, y)) continue;
-          const px = x * T, py = y * T, u = isH(x, y - 1), d = isH(x, y + 1), l = isH(x - 1, y), r = isH(x + 1, y);
-          if (!u) { const a = (l && !isH(x - 1, y - 1)) ? 0 : k, b = (r && !isH(x + 1, y - 1)) ? T : T - k; ctx.moveTo(px + a, py + k); ctx.lineTo(px + b, py + k); }
-          if (!d) { const a = (l && !isH(x - 1, y + 1)) ? 0 : k, b = (r && !isH(x + 1, y + 1)) ? T : T - k; ctx.moveTo(px + a, py + T - k); ctx.lineTo(px + b, py + T - k); }
-          if (!l) { const a = (u && !isH(x - 1, y - 1)) ? 0 : k, b = (d && !isH(x - 1, y + 1)) ? T : T - k; ctx.moveTo(px + k, py + a); ctx.lineTo(px + k, py + b); }
-          if (!r) { const a = (u && !isH(x + 1, y - 1)) ? 0 : k, b = (d && !isH(x + 1, y + 1)) ? T : T - k; ctx.moveTo(px + T - k, py + a); ctx.lineTo(px + T - k, py + b); }
-        }
-        ctx.stroke();
-      }
-      // water: edge pass then fill pass
-      const isW = (x, y) => tcell(m, x, y) === '~';
-      ctx.fillStyle = C.waterEdge;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        if (!isW(x, y)) continue; rr(x * T - 2.5, y * T - 2.5, T + 5, T + 5, radii(isW, x, y, 2.5)); ctx.fill();
-      }
-      ctx.fillStyle = C.water;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        if (!isW(x, y)) continue; rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isW, x, y, .5)); ctx.fill();
-      }
-      // grid dots, only up close
-      if (zoom > 0.45) {
-        ctx.fillStyle = 'rgba(255,255,255,.045)';
-        for (let y = Math.max(0, y0); y <= Math.min(m.h, y1 + 1); y++) for (let x = Math.max(0, x0); x <= Math.min(m.w, x1 + 1); x++) ctx.fillRect(x * T - 1, y * T - 1, 2, 2);
-      }
-      // map bounds
-      ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-2, -2, m.w * T + 4, m.h * T + 4, 12); ctx.stroke();
-    }
-
-    // ---------- build grid: tile outlines that fade in while a road is being drawn ----------
-    function drawBuildGrid(game, x0, y0, x1, y1, f, now) {
-      const target = f.drawing ? 1 : 0, dt = Math.min(.1, (now - (st.gridT || now)) / 1000);
-      st.gridT = now;
-      st.grid = (st.grid || 0) + (target - (st.grid || 0)) * Math.min(1, dt * (target ? 14 : 8));
-      if (st.grid < .01) { st.grid = 0; return; }
-      const m = game.map, a = st.grid;
-      const gx0 = Math.max(0, x0), gy0 = Math.max(0, y0), gx1 = Math.min(m.w, x1 + 1), gy1 = Math.min(m.h, y1 + 1);
-      const lines = () => {
-        ctx.beginPath();
-        for (let x = gx0; x <= gx1; x++) { ctx.moveTo(x * T, gy0 * T); ctx.lineTo(x * T, gy1 * T); }
-        for (let y = gy0; y <= gy1; y++) { ctx.moveTo(gx0 * T, y * T); ctx.lineTo(gx1 * T, y * T); }
-      };
-      ctx.lineWidth = 1; ctx.lineCap = 'butt';
-      // faint grid over the whole view
-      ctx.strokeStyle = `rgba(200,210,235,${.07 * a})`; lines(); ctx.stroke();
-      // brighter near the cursor so the next tiles read clearly
-      if (f.mouse) {
-        const [mx, my] = f.cam.toWorld(f.mouse[0], f.mouse[1]), r = T * 4.5;
-        const g = ctx.createRadialGradient(mx, my, 0, mx, my, r);
-        g.addColorStop(0, `rgba(220,228,250,${.16 * a})`); g.addColorStop(1, 'rgba(220,228,250,0)');
-        // only the lines inside the glow
-        const bx0 = Math.max(gx0, Math.floor((mx - r) / T)), bx1 = Math.min(gx1, Math.ceil((mx + r) / T));
-        const by0 = Math.max(gy0, Math.floor((my - r) / T)), by1 = Math.min(gy1, Math.ceil((my + r) / T));
-        ctx.beginPath();
-        for (let x = bx0; x <= bx1; x++) { ctx.moveTo(x * T, by0 * T); ctx.lineTo(x * T, by1 * T); }
-        for (let y = by0; y <= by1; y++) { ctx.moveTo(bx0 * T, y * T); ctx.lineTo(bx1 * T, y * T); }
-        ctx.strokeStyle = g; ctx.stroke();
-      }
-      ctx.lineCap = 'round';
-    }
-
-    // ---------- roads ----------
-    function buildRoads(game) {
-      let sig = game.links.length * 7 + game.map.w;
-      for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0) + (l.fast ? 7 : 0) + (l.ow || 0) * 11) | 0;
-      if (sig === st.roadSig && st.road) return st.road;
-      st.roadSig = sig;
-      const W = game.map.w, adj = new Map();
-      const add = (a, b) => { const k = a[1] * W + a[0]; if (!adj.has(k)) adj.set(k, { x: a[0], y: a[1], n: [] }); const o = adj.get(k); if (!o.n.some(n => n[0] === b[0] && n[1] === b[1])) o.n.push(b); };
-      for (const l of game.links) { add(l.a, l.b); add(l.b, l.a); }
-      const path = new Path2D();
-      for (const t of adj.values()) {
-        const c = P(t.x, t.y), mids = t.n.map(n => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; });
-        if (t.n.length === 2) {
-          const d0 = [t.n[0][0] - t.x, t.n[0][1] - t.y], d1 = [t.n[1][0] - t.x, t.n[1][1] - t.y];
-          path.moveTo(mids[0][0], mids[0][1]);
-          if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) path.lineTo(mids[1][0], mids[1][1]);
-          else path.quadraticCurveTo(c[0], c[1], mids[1][0], mids[1][1]);
-        } else for (const m of mids) { path.moveTo(c[0], c[1]); path.lineTo(m[0], m[1]); }
-      }
-      const rails = [];
-      for (const l of game.links) if (l.kind === 'bridge') rails.push(l);
-      // fast lanes follow the road's own shape: a curve where both roads of a
-      // bend are fast, else straight out from the tile centre
-      const fast = new Path2D(), arrows = [];
-      const lk = new Map();
-      const addL = (a, b, l) => { const k = a[1] * W + a[0]; if (!lk.has(k)) lk.set(k, { x: a[0], y: a[1], n: [] }); lk.get(k).n.push([b, l]); };
-      let anyFast = false;
-      for (const l of game.links) { addL(l.a, l.b, l); addL(l.b, l.a, l); if (l.fast) anyFast = true; }
-      if (anyFast) for (const t of lk.values()) {
-        const c = P(t.x, t.y), mid = (n) => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; };
-        if (t.n.length === 2 && t.n[0][1].fast && t.n[1][1].fast) {
-          const [m0, m1] = [mid(t.n[0][0]), mid(t.n[1][0])];
-          const d0 = [t.n[0][0][0] - t.x, t.n[0][0][1] - t.y], d1 = [t.n[1][0][0] - t.x, t.n[1][0][1] - t.y];
-          fast.moveTo(m0[0], m0[1]);
-          if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) fast.lineTo(m1[0], m1[1]); else fast.quadraticCurveTo(c[0], c[1], m1[0], m1[1]);
-        } else for (const [n, l] of t.n) if (l.fast) { const m = mid(n); fast.moveTo(c[0], c[1]); fast.lineTo(m[0], m[1]); }
-      }
-      // one-way arrows: one in the middle of each one-way link
-      for (const l of game.links) {
-        if (!l.ow) continue;
-        const [p, q] = l.ow === 1 ? [l.a, l.b] : [l.b, l.a];
-        const a = P(p[0], p[1]), b = P(q[0], q[1]), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        arrows.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / len, (b[1] - a[1]) / len]);
-      }
-      st.road = { path, rails, fast: anyFast ? fast : null, arrows };
-      return st.road;
-    }
-
-    function drawDriveways(game) {
-      ctx.lineCap = 'round'; ctx.strokeStyle = C.road; ctx.lineWidth = 7;
-      ctx.beginPath();
-      for (const h of game.houses) { const d = doorTile(h, false), a = P(h.x, h.y), b = P(d[0], d[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
-      for (const w of game.works) {
-        const d = doorTile(w, true), b = P(d[0], d[1]), dir = w.door;
-        ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - dir[0] * T * .8, b[1] - dir[1] * T * .8);
-      }
-      ctx.stroke();
-    }
-
-    function drawRoadLayer(game, now) {
-      const r = buildRoads(game);
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      // tunnel stubs (edge pass folded in below)
-      ctx.strokeStyle = C.roadEdge; ctx.lineWidth = RW + 3; ctx.stroke(r.path);
-      drawDriveways(game);
-      ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke(r.path);
-      ctx.setLineDash([6, 8]); ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke(r.path); ctx.setLineDash([]);
-      // fast lanes: a lighter road with a warm dashed centre line
-      if (r.fast) {
-        ctx.strokeStyle = C.fast; ctx.lineWidth = RW - 3; ctx.stroke(r.fast);
-        ctx.setLineDash([5, 6]); ctx.strokeStyle = 'rgba(255,184,77,.38)'; ctx.lineWidth = 1.3; ctx.stroke(r.fast); ctx.setLineDash([]);
-      }
-      // one-way arrows
-      if (r.arrows.length) {
-        ctx.strokeStyle = 'rgba(232,235,247,.5)'; ctx.lineWidth = 1.8; ctx.beginPath();
-        for (const [x, y, ux, uy] of r.arrows) {
-          const nx = -uy, ny = ux;
-          ctx.moveTo(x - ux * 2.5 + nx * 4, y - uy * 2.5 + ny * 4); ctx.lineTo(x + ux * 2.5, y + uy * 2.5); ctx.lineTo(x - ux * 2.5 - nx * 4, y - uy * 2.5 - ny * 4);
-        }
-        ctx.stroke();
-      }
-      // bridge rails (over water only)
-      ctx.strokeStyle = C.rail; ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath();
-      const m = game.map;
-      for (const l of r.rails) {
-        let a = P(l.a[0], l.a[1]), b = P(l.b[0], l.b[1]);
-        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        if (tcell(m, l.a[0], l.a[1]) !== '~') a = mid;
-        if (tcell(m, l.b[0], l.b[1]) !== '~') b = mid;
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1) continue;
-        const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len, o = RW / 2 + 3;
-        for (const s of [-1, 1]) { ctx.moveTo(a[0] + nx * o * s, a[1] + ny * o * s); ctx.lineTo(b[0] + nx * o * s, b[1] + ny * o * s); }
-      }
-      ctx.stroke(); ctx.lineCap = 'round';
-      // tunnels
-      for (const t of game.tunnels) {
-        const a = P(t.a[0], t.a[1]), b = P(t.b[0], t.b[1]);
-        ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-        for (const [p, q] of [[a, b], [b, a]]) {
-          const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
-          const bx = p[0] + ux * T * .55, by = p[1] + uy * T * .55;
-          for (const [col, w] of [[C.roadEdge, RW + 3], [C.road, RW]]) {
-            const g = ctx.createLinearGradient(p[0], p[1], bx + ux * T * .5, by + uy * T * .5);
-            g.addColorStop(0, col); g.addColorStop(.52, col); g.addColorStop(1, 'rgba(35,42,62,0)');
-            ctx.strokeStyle = g; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(bx + ux * T * .5, by + uy * T * .5); ctx.stroke();
-          }
-          ctx.fillStyle = '#05070d'; ctx.beginPath();
-          ctx.arc(bx, by, RW * .85, Math.atan2(uy, ux) - Math.PI / 2, Math.atan2(uy, ux) + Math.PI / 2); ctx.closePath(); ctx.fill();
-          ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.arc(bx, by, RW * .85, Math.atan2(uy, ux) - Math.PI / 2, Math.atan2(uy, ux) + Math.PI / 2); ctx.stroke();
-        }
-      }
-      // roundabouts
-      for (const rb of game.roundabouts) {
-        const [rx, ry] = P(rb.x, rb.y);
-        ctx.beginPath(); ctx.arc(rx, ry, T * 1.05, 0, TAU); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = RW + 3; ctx.stroke();
-        ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke();
-        ctx.beginPath(); ctx.arc(rx, ry, T * .62, 0, TAU); ctx.fillStyle = C.park; ctx.fill(); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = 1.5; ctx.stroke();
-      }
-      // smart lights: a lamp on each road arm, green for the road line that has the light (line = direction % 4)
-      const LD = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
-      for (const l of game.lights) {
-        const [lx, ly] = P(l.x, l.y), arms = new Set();
-        for (const k of game.links) {
-          const o = k.a[0] === l.x && k.a[1] === l.y ? k.b : k.b[0] === l.x && k.b[1] === l.y ? k.a : null;
-          if (o) arms.add(LD.findIndex(d => d[0] === Math.sign(o[0] - l.x) && d[1] === Math.sign(o[1] - l.y)));
-        }
-        for (const i of arms) {
-          if (i < 0) continue;
-          const ux = LD[i][0] / Math.hypot(...LD[i]), uy = LD[i][1] / Math.hypot(...LD[i]);
-          // on the arm, on the right-hand side of cars coming in from it
-          const ox = lx + ux * T * .5 + uy * (RW / 2 + 2), oy = ly + uy * T * .5 - ux * (RW / 2 + 2);
-          const go = l.phase === i % 4, c = go ? C.go : C.tail;
-          ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, ox - 5, oy - 5, 10, 10); ctx.globalAlpha = 1;
-          ctx.fillStyle = c; ctx.beginPath(); ctx.arc(ox, oy, 2.1, 0, TAU); ctx.fill();
-        }
-      }
-      // priority signs: a band along the main road, a give-way line on each side
-      // road (across its lane in), and a small diamond sign in the middle
-      for (const sg of game.signs || []) {
-        const [sx, sy] = P(sg.x, sg.y), arms = [];
-        for (const k of game.links) {
-          const o = k.a[0] === sg.x && k.a[1] === sg.y ? k.b : k.b[0] === sg.x && k.b[1] === sg.y ? k.a : null;
-          if (o) arms.push(LD.findIndex(d => d[0] === Math.sign(o[0] - sg.x) && d[1] === Math.sign(o[1] - sg.y)));
-        }
-        ctx.lineCap = 'butt';
-        for (const i of arms) {
-          if (i < 0) continue;
-          const len = Math.hypot(...LD[i]), ux = LD[i][0] / len, uy = LD[i][1] / len;
-          if (i % 4 === sg.line) {
-            ctx.strokeStyle = 'rgba(255,207,90,.32)'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + ux * T * .5, sy + uy * T * .5); ctx.stroke();
-          } else {
-            // the lane coming in is on the right of cars heading to the centre
-            const bx = sx + ux * T * .42, by = sy + uy * T * .42, nx = uy, ny = -ux;
-            ctx.strokeStyle = 'rgba(232,235,247,.55)'; ctx.lineWidth = 2; ctx.setLineDash([2.5, 2]);
-            ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + nx * (RW / 2 - 1), by + ny * (RW / 2 - 1)); ctx.stroke(); ctx.setLineDash([]);
-          }
-        }
-        ctx.lineCap = 'round';
-        ctx.fillStyle = C.sign; ctx.strokeStyle = C.road; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(sx, sy - 4.5); ctx.lineTo(sx + 4.5, sy); ctx.lineTo(sx, sy + 4.5); ctx.lineTo(sx - 4.5, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
-      }
-    }
-
-    // ---------- highways ----------
-    function highwayPoly(h) {
-      const a = P(h.a[0], h.a[1]), b = P(h.b[0], h.b[1]);
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = -uy, ny = ux;
-      const taper = Math.min(T * 2, L / 2), pts = [[0, RW / 2], [taper, T / 2], [L - taper, T / 2], [L, RW / 2]];
-      const left = pts.map(([s, w]) => [a[0] + ux * s + nx * w, a[1] + uy * s + ny * w]);
-      const right = pts.map(([s, w]) => [a[0] + ux * s - nx * w, a[1] + uy * s - ny * w]).reverse();
-      return { a, b, left, right, ux, uy, nx, ny, L, taper };
-    }
-    function polyPath(p, dx = 0, dy = 0) {
-      ctx.beginPath(); const all = [...p.left, ...p.right];
-      ctx.moveTo(all[0][0] + dx, all[0][1] + dy); for (let i = 1; i < all.length; i++) ctx.lineTo(all[i][0] + dx, all[i][1] + dy); ctx.closePath();
-    }
-    // See-through deck (2026-11-24): half opacity, nearly clear within a few
-    // tiles of the cursor, so roads and buildings underneath stay readable.
-    function drawHighways(game, mw) {
-      for (const h of game.highways) {
-        const p = highwayPoly(h);
-        let near = 0;
-        if (mw) {
-          const rx = mw[0] - p.a[0], ry = mw[1] - p.a[1], s = Math.max(0, Math.min(p.L, rx * p.ux + ry * p.uy));
-          const d = Math.hypot(rx - p.ux * s, ry - p.uy * s) / T;
-          near = Math.max(0, Math.min(1, (3 - d) / 1.5));
-        }
-        const deck = .5 - .38 * near;
-        // drop shadow: a soft edge from a wide faint stroke instead of a blur,
-        // which over a long deck was a big blur pass every frame (P-12)
-        ctx.save(); ctx.globalAlpha = deck * .8; ctx.lineJoin = 'round';
-        const px = 1 / (dpr * (st.zoom || 1)); // the old shadow was in screen pixels
-        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = 12 * px;
-        polyPath(p, 5 * px, 7 * px); ctx.fill(); ctx.stroke(); ctx.restore();
-        ctx.globalAlpha = deck; ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
-        ctx.globalAlpha = 1 - .45 * near;
-        ctx.strokeStyle = C.rail; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
-        ctx.beginPath(); for (const side of [p.left, p.right]) { ctx.moveTo(side[0][0], side[0][1]); for (const q of side) ctx.lineTo(q[0], q[1]); } ctx.stroke();
-        ctx.setLineDash([7, 9]); ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1.4; ctx.lineCap = 'butt';
-        ctx.beginPath(); ctx.moveTo(p.a[0] + p.ux * p.taper, p.a[1] + p.uy * p.taper); ctx.lineTo(p.b[0] - p.ux * p.taper, p.b[1] - p.uy * p.taper); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'round';
-        ctx.globalAlpha = 1;
-      }
-    }
-
-    // ---------- cars ----------
-    function drawCar(x, y, dx, dy, brake, col, alpha) {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(dy, dx)); if (alpha < 1) ctx.globalAlpha = alpha;
-      if (!brake) { ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(4, -2.4); ctx.lineTo(24, -6.5); ctx.lineTo(24, 6.5); ctx.lineTo(4, 2.4); ctx.fill(); }
-      ctx.fillStyle = C.body; ctx.beginPath(); ctx.roundRect(-5, -3, 10, 6, 2); ctx.fill();
-      ctx.fillStyle = col + 'b0'; ctx.fill();
-      const g = ctx.globalAlpha;
-      ctx.globalAlpha = g * .8; for (const s of [-1.8, 1.8]) ctx.drawImage(sprites.head, 4.4 - 5, s - 5, 10, 10);
-      const tr = brake ? 15 : 9; ctx.globalAlpha = g * (brake ? 1 : .75);
-      for (const s of [-1.8, 1.8]) ctx.drawImage(sprites.tail, -4.7 - tr / 2, s - tr / 2, tr, tr);
-      ctx.globalAlpha = g; ctx.fillStyle = C.head;
-      for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(4.4, s, 1.05, 0, TAU); ctx.fill(); }
-      ctx.fillStyle = C.tail;
-      for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(-4.7, s, brake ? 1.45 : .9, 0, TAU); ctx.fill(); }
-      ctx.restore();
-    }
-    function carState(c, alpha) {
-      const p = st.prev.get(c.id);
-      if (!p || alpha >= 1 || Math.abs(p.x - c.x) + Math.abs(p.y - c.y) > 2) return { x: c.x, y: c.y, dx: c.dx, dy: c.dy };
-      let dx = p.dx + (c.dx - p.dx) * alpha, dy = p.dy + (c.dy - p.dy) * alpha; const l = Math.hypot(dx, dy) || 1;
-      return { x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha, dx: dx / l, dy: dy / l };
-    }
-    function drawCars(game, layerSet, alpha, now) {
-      for (const c of game.cars) {
-        if (!layerSet.includes(c.layer)) continue;
-        const s = carState(c, alpha), off = c.layer === 'highway' ? (c.ln ? HLANE2 : HLANE) : LANE;
-        const px = s.x * T - s.dy * off, py = s.y * T + s.dx * off;
-        if (c.layer === 'tunnel') { ctx.globalAlpha = .12; ctx.drawImage(sprites.ghost, px - 9, py - 9, 18, 18); ctx.globalAlpha = 1; continue; }
-        const born = st.seen.get('c' + c.id), age = born == null ? 1e9 : now - born;
-        drawCar(px, py, s.dx, s.dy, c.braking, COL[c.colour] || '#aaa', Math.min(1, age / 250));
-      }
-    }
-    function trackCars(game, now) {
-      const cur = new Map();
-      for (const c of game.cars) {
-        cur.set(c.id, c);
-        if (!st.seen.has('c' + c.id)) st.seen.set('c' + c.id, st.ghostInit ? now : -1e9);
-      }
-      for (const [id, c] of st.last) if (!cur.has(id)) { st.seen.delete('c' + id); if (c.layer !== 'tunnel') st.ghosts.push({ ...c, t0: now }); }
-      st.last.clear(); for (const [id, c] of cur) st.last.set(id, { x: c.x, y: c.y, dx: c.dx, dy: c.dy, colour: c.colour, layer: c.layer, ln: c.ln, braking: false });
-      st.ghostInit = true;
-      if (st.ghosts.length > 80) st.ghosts.splice(0, st.ghosts.length - 80);
-    }
-    function drawGhosts(now) {
-      st.ghosts = st.ghosts.filter(g => now - g.t0 < 320);
-      for (const g of st.ghosts) {
-        const off = g.layer === 'highway' ? (g.ln ? HLANE2 : HLANE) : LANE;
-        drawCar(g.x * T - g.dy * off, g.y * T + g.dx * off, g.dx, g.dy, false, COL[g.colour] || '#aaa', 1 - (now - g.t0) / 320);
-      }
-    }
-
-    // ---------- buildings ----------
-    const ease = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
-    // ---------- buildings ----------
-    // A glow (shadowBlur) costs a blur pass every time it is drawn, and every
-    // house and workplace has two or three. With 150 buildings that was most of
-    // the frame (P-12, 2026-11-25), so a settled building is drawn once into a
-    // picture at the current zoom and reused; only appearing or pulsing ones are
-    // drawn live. Blur is in screen pixels, so the picture matches exactly.
-    const sprites2 = new Map();
-    let spriteScale = 0;
-    function spriteFor(key, size, pad, paint) {
-      // redrawn when the zoom changes by more than 1%; there are only a dozen
-      // or so of these pictures, so even redrawing them every frame of a zoom is cheap
-      const want = dpr * (st.zoom || 1);
-      if (Math.abs(want / (spriteScale || 1) - 1) > 0.001) { sprites2.clear(); spriteScale = want; }
-      const sc = spriteScale;
-      let sp = sprites2.get(key);
-      if (!sp) {
-        const padW = pad / sc + 2, W = size + padW * 2, px = Math.ceil(W * sc);
-        const cv = document.createElement('canvas'); cv.width = cv.height = px;
-        const g = cv.getContext('2d');
-        g.setTransform(px / W, 0, 0, px / W, px / 2, px / 2);
-        paint(g);
-        sp = { cv, W, px }; sprites2.set(key, sp);
-      }
-      return sp;
-    }
-    // Put a picture 1:1 on whole screen pixels, so its edges stay as crisp as
-    // drawing it live (a half-pixel offset would soften every outline).
-    function blit(sp, cx, cy) {
-      const m = ctx.getTransform(), a = m.a;
-      const dx = Math.round(a * cx + m.e - sp.px / 2), dy = Math.round(a * cy + m.f - sp.px / 2);
-      ctx.drawImage(sp.cv, (dx - m.e) / a, (dy - m.f) / a, sp.px / a, sp.px / a);
-    }
-    function paintHouse(g, c, colour, e) {
-      const hs = T * .72 * (.6 + .4 * e);
-      g.fillStyle = C.bg; g.beginPath(); g.roundRect(-hs / 2, -hs / 2, hs, hs, 5); g.fill();
-      g.fillStyle = c + '22'; g.fill();
-      g.shadowColor = c; g.shadowBlur = 10; g.strokeStyle = c; g.lineWidth = 2; g.stroke();
-      g.shadowBlur = 6; glyph(g, MARK[colour], 0, 0, T * .16 * e, c); g.shadowBlur = 0;
-    }
-    function paintWork(g, c, colour, tier, e, pk) {
-      const ws = T * 1.72 * (.6 + .4 * e), gs = T * .3 * (1 + .35 * pk * pk) * e;
-      g.fillStyle = C.bg; g.beginPath(); g.roundRect(-ws / 2, -ws / 2, ws, ws, 9); g.fill();
-      g.fillStyle = c + '1c'; g.fill();
-      g.shadowColor = c; g.shadowBlur = 16; g.strokeStyle = c; g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
-      g.strokeStyle = c + '30'; g.lineWidth = 1; g.beginPath(); g.roundRect(-ws / 2 + 6, -ws / 2 + 6, ws - 12, ws - 12, 5); g.stroke();
-      if (tier === 2) { g.strokeStyle = c + '88'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-ws / 2 - 4, -ws / 2 - 4, ws + 8, ws + 8, 12); g.stroke(); }
-      g.shadowColor = c; g.shadowBlur = 8 + pk * 8; glyph(g, MARK[colour], 0, 0, gs, c); g.shadowBlur = 0;
-    }
-    function drawHouses(game, now) {
-      for (const h of game.houses) {
-        const key = 'h' + h.id; if (!st.seen.has(key)) st.seen.set(key, now);
-        const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc';
-        if (e >= 1) {
-          const sp = spriteFor('h' + h.colour, T * .72, 24, (g) => paintHouse(g, c, h.colour, 1));
-          blit(sp, cx, cy);
-          continue;
-        }
-        ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintHouse(ctx, c, h.colour, e); ctx.restore();
-        appearRing(cx, cy, T * .72, c, e);
-      }
-    }
-    function appearRing(cx, cy, size, c, e) {
-      ctx.save(); ctx.globalAlpha = (1 - e) * .8; ctx.strokeStyle = c; ctx.lineWidth = 1.6;
-      const s = size * (.8 + e * .9); ctx.beginPath(); ctx.roundRect(cx - s / 2, cy - s / 2, s, s, s * .25); ctx.stroke(); ctx.restore();
-    }
-    function drawWorks(game, now) {
-      for (const w of game.works) {
-        const key = 'w' + w.id; if (!st.seen.has(key)) st.seen.set(key, now);
-        const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc';
-        const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350);
-        if (e >= 1 && pk === 0) {
-          const sp = spriteFor('w' + w.colour + (w.tier || 1), T * 1.72 + 8, 36, (g) => paintWork(g, c, w.colour, w.tier, 1, 0));
-          blit(sp, cx, cy);
-          continue;
-        }
-        ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintWork(ctx, c, w.colour, w.tier, e, pk); ctx.restore();
-        if (e < 1) appearRing(cx, cy, T * 1.72, c, e);
-      }
-    }
-    function drawRingsAndLabels(game, now, zoom) {
-      const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
-      ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const k = Math.max(1, .8 / zoom);
-      for (const w of game.works) {
-        const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
-        const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
-        ctx.save(); ctx.globalAlpha = e;
-        ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 3;
-        const isNew = st.newWorks.has(w.id) && !(w.trips > 0);
-        if (isNew) ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
-        // Waiting trips: one dot per trip on the ring track, clockwise from the
-        // top, up to 9 (the grace). Only when all 9 are lit does the ring fill.
-        const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
-        if (dots) {
-          ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
-          ctx.beginPath(); // one path, so one glow pass for all the dots
-          for (let i = 0; i < dots; i++) {
-            const a = -Math.PI / 2 + (i + .5) * TAU / DOTS, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
-            ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, TAU);
-          }
-          ctx.fill();
-          ctx.restore();
-        }
-        if (w.ring > 0) {
-          const bad = w.ring > .75; ctx.save(); if (bad) ctx.globalAlpha = e * pulse;
-          ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
-          ctx.shadowColor = bad ? C.danger : c; ctx.shadowBlur = bad ? 14 : 6; ctx.stroke(); ctx.restore();
-        }
-        const label = isNew ? 'new' : String(w.trips), ly = cy - R - 11 * k;
-        ctx.save(); ctx.translate(cx, ly); ctx.scale(k, k);
-        const lw = ctx.measureText(label).width + 14;
-        ctx.fillStyle = 'rgba(12,16,32,.85)'; ctx.beginPath(); ctx.roundRect(-lw / 2, -9, lw, 18, 9); ctx.fill();
-        ctx.strokeStyle = c + '66'; ctx.lineWidth = 1; if (isNew) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = isNew ? c : C.text; ctx.fillText(label, 0, .5);
-        ctx.restore(); ctx.restore();
-      }
-    }
-
-    // ---------- preview and tutorial ----------
-    function drawPreview(pv) {
-      if (!pv) return;
-      if (pv.box) {
-        const [x0, y0, x1, y1] = pv.box, x = x0 * T + 2, y = y0 * T + 2, w = (x1 - x0 + 1) * T - 4, h = (y1 - y0 + 1) * T - 4;
-        ctx.save(); ctx.fillStyle = 'rgba(255,90,78,.10)'; ctx.strokeStyle = 'rgba(255,90,78,.85)'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
-        ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke(); ctx.restore();
-        return;
-      }
-      const col = pv.ok ? '255,241,193' : '138,146,178';
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      if (pv.line) {
-        const a = P(pv.line[0][0], pv.line[0][1]), b = P(pv.line[1][0], pv.line[1][1]);
-        ctx.strokeStyle = `rgba(${col},.22)`; ctx.lineWidth = pv.tool === 'highway' ? T : RW;
-        if (pv.tool === 'tunnel') ctx.setLineDash([4, 6]);
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
-      }
-      for (const [x, y] of pv.cells) {
-        ctx.fillStyle = `rgba(${col},${pv.ok ? .24 : .12})`; ctx.strokeStyle = `rgba(${col},${pv.ok ? .85 : .5})`; ctx.lineWidth = 1.5; ctx.setLineDash(pv.ok ? [] : [3, 3]);
-        ctx.beginPath(); ctx.roundRect(x * T + 3, y * T + 3, T - 6, T - 6, 8); ctx.fill(); ctx.stroke();
-        ctx.setLineDash([]);
-        if (pv.tool === 'erase') { ctx.beginPath(); const [cx, cy] = P(x, y); ctx.moveTo(cx - 5, cy - 5); ctx.lineTo(cx + 5, cy + 5); ctx.moveTo(cx + 5, cy - 5); ctx.lineTo(cx - 5, cy + 5); ctx.stroke(); }
-        if (pv.tool === 'roundabout') { const [cx, cy] = P(x, y); ctx.beginPath(); ctx.arc(cx, cy, T * 1.05, 0, TAU); ctx.stroke(); }
-      }
-      ctx.restore();
-    }
-    function drawTutorial(tu, now) {
-      if (!tu) return;
-      const a = P(tu.from[0], tu.from[1]), b = P(tu.to[0], tu.to[1]);
-      // route made of straight and 45-degree steps
-      const pts = [a]; let x = tu.from[0], y = tu.from[1], guard = 0;
-      while ((x !== tu.to[0] || y !== tu.to[1]) && guard++ < 100) {
-        const dx = tu.to[0] - x, dy = tu.to[1] - y, ax = Math.abs(dx), ay = Math.abs(dy);
-        let sx = Math.sign(dx), sy = Math.sign(dy);
-        if (ax >= 2 * ay) sy = 0; else if (ay >= 2 * ax) sx = 0;
-        x += sx; y += sy; pts.push(P(x, y));
-      }
-      let len = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); len += l; }
-      const period = 3200, ph = (now % period) / period, move = Math.min(1, Math.max(0, (ph - .15) / .6)), press = ph < .15 ? ph / .15 : ph < .75 ? 1 : 1 - (ph - .75) / .25;
-      let d = move * len, hx = pts[0][0], hy = pts[0][1];
-      for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const t = seg[i] ? Math.min(1, d / seg[i]) : 0; hx = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t; hy = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t; break; } d -= seg[i]; }
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(255,241,193,.28)'; ctx.lineWidth = RW; ctx.beginPath();
-      let dd = move * len; ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 0; i < seg.length && dd > 0; i++) { const t = Math.min(1, dd / seg[i]); ctx.lineTo(pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t); dd -= seg[i]; }
-      ctx.stroke();
-      ctx.globalAlpha = Math.min(1, press * 1.4) * .95;
-      ctx.translate(hx, hy);
-      ctx.fillStyle = 'rgba(255,241,193,.22)'; ctx.strokeStyle = '#fff1c1'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(0, 0, 11 - press * 2, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,241,193,.9)'; ctx.beginPath(); ctx.roundRect(-3.5, 2, 7, 22, 3.5); ctx.fill();
-      ctx.beginPath(); ctx.roundRect(-8, 15, 17, 14, 6); ctx.fill();
-      ctx.restore();
-    }
-
-    // ---------- insight: jams, workplace focus, loss spot ----------
-    // Lanes where cars lose time glow amber, then red (notes/art.md, Insight).
-    function drawJams(jams, layer) {
-      if (!jams || !jams.length) return;
-      ctx.save(); ctx.lineCap = 'round';
-      for (const { e, level } of jams) {
-        if ((e.layer === 'highway') !== (layer === 'highway')) continue;
-        const off = e.layer === 'highway' ? HLANE : RW * .24, trim = Math.min(.25, e.len * .2);
-        const ax = (e.fx + .5 + e.dx * trim) * T - e.dy * off, ay = (e.fy + .5 + e.dy * trim) * T + e.dx * off;
-        const bx = (e.fx + .5 + e.dx * (e.len - trim)) * T - e.dy * off, by = (e.fy + .5 + e.dy * (e.len - trim)) * T + e.dx * off;
-        const g = Math.round(184 - 94 * level), b = Math.round(77 + level);
-        ctx.strokeStyle = `rgba(255,${g},${b},${(.28 + .42 * level).toFixed(2)})`;
-        ctx.lineWidth = RW * (.42 + .12 * level);
-        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-      }
-      ctx.restore();
-    }
-    // Pointing at a workplace: a line to each of its houses, coloured by how its last trip went.
-    function drawFocus(fo, now) {
-      if (!fo) return;
-      const wx = (fo.x + 1) * T, wy = (fo.y + 1) * T, c = COL[fo.colour] || '#ccc';
-      ctx.save(); ctx.lineCap = 'round';
-      for (const h of fo.houses) {
-        const hx = (h.x + .5) * T, hy = (h.y + .5) * T;
-        const col = !h.ok ? C.muted : h.ratio == null ? C.text : h.ratio < 1.6 ? C.go : h.ratio < 2.6 ? C.warm : C.danger;
-        if (h.other) continue; // served by another workplace of this colour: no line
-        ctx.strokeStyle = col; ctx.globalAlpha = h.ok ? .55 : .35; ctx.lineWidth = 1.5;
-        ctx.setLineDash(h.ok ? [] : h.road ? [10, 5, 2, 5] : [4, 6]); // dash-dot: on roads that don't join; dashed: no road
-        ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(hx, hy); ctx.stroke();
-        ctx.setLineDash([]); ctx.globalAlpha = .9; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(hx, hy, T * .55, 0, TAU); ctx.stroke();
-        if (!h.road) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
-      }
-      ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
-      ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
-      ctx.restore();
-    }
-    // Where the run was lost: a slow red pulse.
-    function drawSpot(spot, now) {
-      if (!spot) return;
-      const x = (spot[0] + .5) * T, y = (spot[1] + .5) * T, k = (now % 1400) / 1400;
-      ctx.save(); ctx.strokeStyle = C.danger; ctx.shadowColor = C.danger; ctx.shadowBlur = 12;
-      ctx.globalAlpha = 1 - k; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, T * (.6 + 1.2 * k), 0, TAU); ctx.stroke();
-      ctx.globalAlpha = .9; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, T * .7, 0, TAU); ctx.stroke();
-      ctx.restore();
-    }
-
-    // ---------- frame ----------
-    function draw(f) {
-      const { game, cam, now, alpha } = f;
-      const z = cam.zoom; st.zoom = z;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, vw, vh);
-      if (!game) return;
-      ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (vw / 2 - cam.x * z), dpr * (vh / 2 - cam.y * z));
-      const [wx0, wy0] = cam.toWorld(0, 0), [wx1, wy1] = cam.toWorld(vw, vh);
-      const x0 = Math.floor(wx0 / T) - 1, y0 = Math.floor(wy0 / T) - 1, x1 = Math.ceil(wx1 / T) + 1, y1 = Math.ceil(wy1 / T) + 1;
-      trackCars(game, now);
-      drawTerrain(game, x0, y0, x1, y1, z, now);
-      drawBuildGrid(game, x0, y0, x1, y1, f, now);
-      drawRoadLayer(game, now);
-      drawJams(f.jams, 'surface');
-      drawFocus(f.focus, now);
-      drawCars(game, ['surface', 'tunnel'], alpha, now);
-      drawGhosts(now);
-      drawHouses(game, now); drawWorks(game, now);
-      drawHighways(game, f.mouse && !f.over ? cam.toWorld(f.mouse[0], f.mouse[1]) : null);
-      drawJams(f.jams, 'highway');
-      drawCars(game, ['highway'], alpha, now);
-      drawRingsAndLabels(game, now, z);
-      drawSpot(f.spot, now);
-      drawPreview(f.preview);
-      drawTutorial(f.tutorial, now);
-      // vignette
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const g = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * .35, vw / 2, vh / 2, Math.max(vw, vh) * .75);
-      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
-      if (f.dim) { ctx.fillStyle = `rgba(6,8,16,${f.dim})`; ctx.fillRect(0, 0, vw, vh); }
-    }
-
-    return { resize, reset, snapshot, pulse, markNew, draw };
-  }
-  return { createRenderer };
-})();
-
 // ---- src/sim/rng.js ----
-const $m4 = (() => {
+const $m3 = (() => {
   // Seeded random (mulberry32). The state is a plain object kept inside the game, so a
   // saved run continues with exactly the same numbers.
   function makeRng(seed) {
@@ -1052,10 +391,10 @@ const $m4 = (() => {
 })();
 
 // ---- src/sim/world.js ----
-const $m5 = (() => {
+const $m4 = (() => {
   // Grid, terrain, buildings, spawner, zones and triggers. No DOM, deterministic.
   const T = $m2;
-  const { rnd, rint, shuffle } = $m4;
+  const { rnd, rint, shuffle } = $m3;
 
   const DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
   function dirIdx(dx, dy) {
@@ -1511,800 +850,11 @@ const $m5 = (() => {
   return { DIRS, dirIdx, tkey, isLand, RT, setRT, makeRT, inB, terr, idxOf, buildingAt, doorTile, isWork, workDoor, footprint, rebuildIndex, computeReach, zoneTiles, addBuilding, perDay, kindsForDay, spawnKinds, fireTriggers, spawnDay, spawnAhead };
 })();
 
-// ---- src/input/input.js ----
-const $m6 = (() => {
-  // Pointer input: drawing, erasing, tool previews, camera pan and zoom, undo history.
-  // hooks: gesture(), active() -> bool, build(kind), tip(text|null, sx, sy), changed()
-  const { doorTile } = $m5;
-
-  const key = t => t[0] + ',' + t[1];
-  const sign = Math.sign;
-
-  function snapStep(dx, dy) {
-    const ax = Math.abs(dx), ay = Math.abs(dy);
-    let sx = sign(dx), sy = sign(dy);
-    if (ax >= 2 * ay) sy = 0; else if (ay >= 2 * ax) sx = 0;
-    return [sx, sy];
-  }
-
-  function createInput({ canvas, cam, sim, getGame, hooks }) {
-    const S = {
-      tool: 'road', ptrs: new Map(), stroke: null, pan: null, gesture: null, preview: null,
-      space: false, spaceUsed: false, history: [], mouse: [0, 0], hasMouse: false, tipTimer: 0,
-    };
-
-    const inMap = (g, t) => t[0] >= 0 && t[1] >= 0 && t[0] < g.map.w && t[1] < g.map.h;
-    function hasRoad(g, t) {
-      for (const l of g.links) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
-      for (const l of g.tunnels) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
-      for (const l of g.highways) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
-      return false;
-    }
-    function eraseTarget(g, t) {
-      if (hasRoad(g, t)) return t;
-      for (const l of g.lights) if (l.x === t[0] && l.y === t[1]) return t;
-      for (const l of g.signs || []) if (l.x === t[0] && l.y === t[1]) return t;
-      for (const r of g.roundabouts) if (Math.abs(r.x - t[0]) <= 1 && Math.abs(r.y - t[1]) <= 1) return [r.x, r.y];
-      return null;
-    }
-    function buildingOn(g, t) {
-      for (const h of g.houses) if (h.x === t[0] && h.y === t[1]) return h;
-      for (const w of g.works) if (t[0] >= w.x && t[0] < w.x + 2 && t[1] >= w.y && t[1] < w.y + 2) return w;
-      return null;
-    }
-    const buildingAt = (g, t) => !!buildingOn(g, t);
-    // A road stroke that starts on a house or workplace starts at its door, the
-    // tile its driveway joins (no road can be laid on the building itself).
-    function roadStart(g, t) {
-      const b = buildingOn(g, t);
-      return b ? doorTile(b) : t;
-    }
-    function roadCheck(g, t) {
-      if (!inMap(g, t)) return { ok: false, reason: 'Out of bounds' };
-      const c = g.map.terrain[t[1]][t[0]];
-      if (c !== '.' && c !== 'p') return { ok: false, reason: "Can't build here" };
-      if (buildingAt(g, t)) return { ok: false, reason: 'Building in the way' };
-      if (!hasRoad(g, t) && g.inventory.road <= 0) return { ok: false, reason: 'No road left' };
-      return { ok: true };
-    }
-
-    function showTip(text, sx, sy, ms = 1600) {
-      hooks.tip(text, sx, sy); clearTimeout(S.tipTimer);
-      if (text && ms) S.tipTimer = setTimeout(() => hooks.tip(null), ms);
-    }
-    function localPos(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-
-    // ----- line tools (bridge, tunnel, highway) -----
-    function snapEnd(g, a, t) {
-      const dx = t[0] - a[0], dy = t[1] - a[1];
-      if (!dx && !dy) return a;
-      if (S.tool === 'highway') return inMap(g, t) ? t : a; // highways run at any angle
-      const [sx, sy] = snapStep(dx, dy), n = Math.max(Math.abs(dx), Math.abs(dy));
-      let b = [a[0] + sx * n, a[1] + sy * n];
-      while (!inMap(g, b) && n > 0) { b = [b[0] - sx, b[1] - sy]; }
-      return b;
-    }
-    function lineAction(tool, a, b) {
-      const dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]), n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
-      if (tool === 'bridge') { const path = []; for (let i = 0; i <= n; i++) path.push([a[0] + dx * i, a[1] + dy * i]); return { type: 'bridge', path }; }
-      return { type: tool, a, b };
-    }
-
-    function setPreview(g, t, sx, sy) {
-      if (!g || !t || !inMap(g, t)) { S.preview = null; return; }
-      const tool = S.tool, st = S.stroke;
-      if (st && st.kind === 'line') {
-        const b = snapEnd(g, st.a, t); st.b = b;
-        if (b[0] === st.a[0] && b[1] === st.a[1]) { S.preview = { tool, cells: [st.a], ok: true }; return; }
-        const act = lineAction(tool, st.a, b), res = sim.canAct(g, act);
-        const cells = tool === 'bridge' ? act.path : [st.a, b];
-        S.preview = { tool, cells, line: [st.a, b], ok: res.ok }; st.res = res;
-        showTip(res.ok ? null : res.reason, sx, sy, 0);
-        return;
-      }
-      if (tool === 'road') {
-        // hovering a building shows its door, where a stroke started there begins
-        const c = st ? t : roadStart(g, t), res = roadCheck(g, c); S.preview = { tool, cells: [c], ok: res.ok };
-        if (!st) showTip(res.ok ? null : res.reason, sx, sy, 0);
-      } else if (tool === 'erase') {
-        S.preview = { tool, cells: [t], ok: true }; showTip(null);
-      } else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') {
-        const res = sim.canAct(g, { type: tool, tile: t }); S.preview = { tool, cells: [t], ok: res.ok };
-        showTip(res.ok ? null : res.reason, sx, sy, 0);
-      } else if (PAINT[tool]) {
-        const ok = g.links.some(l => l.kind === 'road' && ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])));
-        S.preview = { tool, cells: [t], ok };
-        if (!st) showTip(ok ? null : 'Drag along a road', sx, sy, 0);
-      } else { S.preview = { tool, cells: [t], ok: true }; showTip(null); }
-    }
-
-    // ----- road stroke -----
-    // The road follows the cursor tile by tile: whenever the cursor is a quarter
-    // tile into a neighbour, step there (straight when one axis clearly leads,
-    // else diagonal). No direction locking, so curves and corners draw freely.
-    function tryLink(g, st, next, sx, sy) {
-      const fk = key(st.last) + '>' + key(next);
-      if (st.failKey === fk) return false;
-      const newA = !hasRoad(g, st.last), newB = !hasRoad(g, next);
-      const res = sim.act(g, { type: 'road', from: st.last, to: next });
-      if (!res.ok && res.reason !== 'Already a road') { st.failKey = fk; st.failReason = res.reason; return false; }
-      st.failKey = null;
-      if (newA && !st.tiles.some(q => key(q) === key(st.last))) st.tiles.push(st.last);
-      if (newB && !st.tiles.some(q => key(q) === key(next))) st.tiles.push(next);
-      st.last = next; st.did = true;
-      if (res.ok) { hooks.build('tick'); hooks.changed(); }
-      return true;
-    }
-    const RING = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-    // Snap (2026-11-24): while the mouse keeps heading within SNAP_DEG of straight
-    // or 45 degrees, the road locks onto that line and is laid along it, however
-    // the hand wobbles. Straying LOCK_OFF tiles off the line, or going back,
-    // drops the lock and the road follows the cursor freely again.
-    const SNAP_DEG = 15, HEAD_LEN = 1.2, LOCK_OFF = 1.0;
-    function nearestDir(vx, vy) {
-      const a = Math.atan2(vy, vx), k = Math.round(a / (Math.PI / 4));
-      return { d: [Math.round(Math.cos(k * Math.PI / 4)), Math.round(Math.sin(k * Math.PI / 4))], err: Math.abs(a - k * Math.PI / 4) * 180 / Math.PI };
-    }
-    function lockedAdvance(g, st, cx, cy, sx, sy) {
-      const L = st.lock, len = Math.hypot(L.d[0], L.d[1]), ux = L.d[0] / len, uy = L.d[1] / len;
-      const rx = cx - (L.o[0] + .5), ry = cy - (L.o[1] + .5);
-      const along = rx * ux + ry * uy, perp = Math.abs(rx * uy - ry * ux);
-      const at = (st.last[0] - L.o[0]) * ux + (st.last[1] - L.o[1]) * uy;
-      // let go when well off the line, going back, or clearly turning away (heading > 25 degrees off)
-      const tr = st.trail, hx = cx - tr[0][0], hy = cy - tr[0][1], hl = Math.hypot(hx, hy);
-      const turning = hl >= HEAD_LEN * 0.8 && perp > 0.3 && (hx * ux + hy * uy) / hl < Math.cos(25 * Math.PI / 180);
-      if (perp > LOCK_OFF || along < at - 0.75 * len || turning) { st.lock = null; st.trail = [[cx, cy]]; return false; }
-      let guard = 0;
-      while (guard++ < 80 && perp <= 0.6 && along - ((st.last[0] - L.o[0]) * ux + (st.last[1] - L.o[1]) * uy) >= 0.75 * len) {
-        if (!tryLink(g, st, [st.last[0] + L.d[0], st.last[1] + L.d[1]], sx, sy)) { showTip(st.failReason, sx, sy); st.lock = null; st.trail = [[cx, cy]]; return true; }
-      }
-      showTip(null);
-      return true;
-    }
-    function roadAdvance(g, t, sx, sy) {
-      const st = S.stroke;
-      // still over the building the stroke started on: wait until the cursor
-      // leaves it, so the road heads from the door to where the cursor goes next
-      if (st.from && !st.did && buildingOn(g, t) === st.from) { st.trail = null; return; }
-      const [wx, wy] = cam.toWorld(sx, sy);
-      const cx = wx / 32, cy = wy / 32;                       // cursor in tile units
-      const tr = st.trail || (st.trail = []);
-      tr.push([cx, cy]);
-      while (tr.length > 2 && Math.hypot(cx - tr[1][0], cy - tr[1][1]) >= HEAD_LEN) tr.shift();
-      if (!st.lock) {
-        const hx = cx - tr[0][0], hy = cy - tr[0][1];
-        if (Math.hypot(hx, hy) >= HEAD_LEN) {
-          const n = nearestDir(hx, hy);
-          // only when the cursor is also roughly along that line from the road end
-          const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
-          if (n.err <= SNAP_DEG && vx * n.d[0] + vy * n.d[1] > 0) st.lock = { d: n.d, o: st.last.slice() };
-        }
-      }
-      if (st.lock && lockedAdvance(g, st, cx, cy, sx, sy)) return;
-      // the first tile waits until the heading is known, so a stroke starts on its line
-      if (!st.did && Math.hypot(cx - (st.last[0] + .5), cy - (st.last[1] + .5)) < HEAD_LEN) return;
-      let guard = 0;
-      while (guard++ < 80) {
-        const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
-        // step once the cursor is about a tile away, toward the nearest of the
-        // 8 directions (smoother curves than stepping into whichever tile the
-        // cursor enters first, which made staircases)
-        if (Math.hypot(vx, vy) < 0.95) break;
-        // Try the step toward the cursor, then the two neighbouring directions
-        // (closest to the cursor first). This steps around tight gaps and
-        // blocked tiles instead of stopping the stroke.
-        const [dx, dy] = nearestDir(vx, vy).d;
-        const i0 = RING.findIndex(d => d[0] === dx && d[1] === dy);
-        const cands = [RING[i0], RING[(i0 + 1) % 8], RING[(i0 + 7) % 8]]
-          .map(d => ({ d, score: (d[0] * vx + d[1] * vy) / Math.hypot(d[0], d[1]) }))
-          .sort((a, b) => b.score - a.score);
-        cands.unshift(cands.splice(cands.findIndex(c => c.d === RING[i0]), 1)[0]);
-        let moved = false;
-        for (const { d, score } of cands) {
-          if (score <= 0) continue;
-          if (tryLink(g, st, [st.last[0] + d[0], st.last[1] + d[1]], sx, sy)) { moved = true; break; }
-        }
-        if (moved) { showTip(null); continue; }
-        showTip(st.failReason, sx, sy);
-        break;
-      }
-    }
-    function eraseAlong(g, t) {
-      const st = S.stroke; let [x, y] = st.last; const tx = t[0], ty = t[1];
-      const n = Math.max(Math.abs(tx - x), Math.abs(ty - y)), x0 = x, y0 = y;
-      for (let i = (st.first ? 0 : 1); i <= n; i++) {
-        const p = n ? [Math.round(x0 + (tx - x0) * i / n), Math.round(y0 + (ty - y0) * i / n)] : [x0, y0];
-        const tgt = eraseTarget(g, p);
-        if (tgt) { const res = sim.act(g, { type: 'erase', tile: tgt }); if (res.ok) { st.did = true; hooks.build('untick'); hooks.changed(); } }
-      }
-      st.first = false; st.last = t;
-    }
-
-    // ----- paint tools (one-way, fast lane): drag along roads -----
-    // The first road dragged over decides: a plain road gets painted (a one-way
-    // the way the drag goes), a painted one gets cleared; the rest of the drag
-    // does the same. Dragging a one-way the other way round turns it.
-    const PAINT = { oneway: true, fast: true };
-    function linkOf(g, p, q) {
-      for (const l of g.links) {
-        if (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) return l;
-        if (l.b[0] === p[0] && l.b[1] === p[1] && l.a[0] === q[0] && l.a[1] === q[1]) return l;
-      }
-      return null;
-    }
-    // state of a link as the paint action that would bring it back
-    function stateOf(l, p, q, what) {
-      if (what === 'fast') return { from: p, to: q, value: l.fast ? 1 : 0 };
-      if (!l.ow) return { from: p, to: q, value: 0 };
-      const fwd = (l.ow === 1) === (l.a[0] === p[0] && l.a[1] === p[1]);
-      return fwd ? { from: p, to: q, value: 1 } : { from: q, to: p, value: 1 };
-    }
-    function paintLink(g, st, p, q, sx, sy) {
-      const l = linkOf(g, p, q);
-      if (!l) return false;
-      const what = S.tool;
-      if (!st.mode) {
-        const on = what === 'fast' ? !!l.fast : !!l.ow && stateOf(l, p, q, what).from === p;
-        st.mode = on ? 'clear' : 'set';
-      }
-      const before = stateOf(l, p, q, what);
-      const res = sim.act(g, { type: 'paint', what, from: p, to: q, value: st.mode === 'set' ? 1 : 0 });
-      if (res.ok) { st.done.push({ what, ...before }); hooks.build(st.mode === 'set' ? 'tick' : 'untick'); hooks.changed(); showTip(null); }
-      else if (!/^(Already|Not) /.test(res.reason)) showTip(res.reason, sx, sy);
-      return true;
-    }
-    function paintStep(g, st, p, q, sx, sy) {
-      if (paintLink(g, st, p, q, sx, sy)) return;
-      // a diagonal hop of the cursor round a corner: go via the corner tile
-      if (p[0] !== q[0] && p[1] !== q[1]) {
-        for (const m of [[q[0], p[1]], [p[0], q[1]]]) {
-          if (linkOf(g, p, m) && linkOf(g, m, q)) { paintLink(g, st, p, m, sx, sy); paintLink(g, st, m, q, sx, sy); return; }
-        }
-      }
-    }
-    function paintAlong(g, t, sx, sy) {
-      const st = S.stroke, [x0, y0] = st.last;
-      const n = Math.max(Math.abs(t[0] - x0), Math.abs(t[1] - y0));
-      if (!n) return;
-      let prev = st.last;
-      for (let i = 1; i <= n; i++) {
-        const p = [Math.round(x0 + (t[0] - x0) * i / n), Math.round(y0 + (t[1] - y0) * i / n)];
-        paintStep(g, st, prev, p, sx, sy);
-        prev = p;
-      }
-      st.last = t;
-    }
-
-    // ----- box clear (erase tool, left drag): everything inside the box goes, all refunded -----
-    function boxOf(st) {
-      return [Math.min(st.a[0], st.b[0]), Math.min(st.a[1], st.b[1]), Math.max(st.a[0], st.b[0]), Math.max(st.a[1], st.b[1])];
-    }
-    function setBoxPreview(g, st) {
-      const [x0, y0, x1, y1] = boxOf(st);
-      S.preview = { tool: 'erase', cells: [], box: [x0, y0, x1, y1], ok: true }; hooks.tip(null);
-    }
-    function clearBox(g, st, sx, sy) {
-      const [x0, y0, x1, y1] = boxOf(st);
-      let n = 0; const r0 = g.inventory.road;
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        if (!inMap(g, [x, y])) continue;
-        let tgt = eraseTarget(g, [x, y]), guard = 0;
-        while (tgt && guard++ < 4) {
-          if (!sim.act(g, { type: 'erase', tile: tgt }).ok) break;
-          n++; tgt = eraseTarget(g, [x, y]);
-        }
-      }
-      const back = g.inventory.road - r0;
-      if (n) { hooks.build('untick'); hooks.changed(); showTip(back > 0 ? 'Cleared, +' + back + ' road back' : 'Cleared', sx, sy); }
-    }
-
-    // ----- pointer events -----
-    function onDown(e) {
-      hooks.gesture();
-      const [sx, sy] = localPos(e); S.mouse = [sx, sy]; S.hasMouse = true;
-      if (e.pointerType === 'touch') {
-        S.ptrs.set(e.pointerId, [sx, sy]);
-        if (S.ptrs.size >= 2) { S.stroke = null; beginGesture(); canvas.setPointerCapture(e.pointerId); return; }
-      }
-      if (!hooks.active()) return;
-      canvas.setPointerCapture(e.pointerId);
-      if (e.button === 1 || (e.button === 0 && S.space)) { S.pan = { x: sx, y: sy }; if (S.space) S.spaceUsed = true; e.preventDefault(); return; }
-      const g = getGame(); if (!g) return;
-      const t = cam.tileAt(sx, sy);
-      // highway: the start was clicked earlier; this click places the end (right click cancels)
-      if (S.stroke && S.stroke.pending) {
-        const st = S.stroke;
-        if (e.button === 2) { S.stroke = null; setPreview(g, t, sx, sy); return; }
-        if (e.button !== 0 && e.pointerType !== 'touch') return;
-        st.pending = false; st.id = e.pointerId;
-        return;
-      }
-      if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
-      if (e.button !== 0 && e.pointerType !== 'touch') return;
-      const tool = S.tool;
-      if (tool === 'road') S.stroke = { kind: 'road', last: roadStart(g, t), from: buildingOn(g, t), tiles: [], did: false, id: e.pointerId };
-      else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
-      else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') S.stroke = { kind: 'click', t, id: e.pointerId };
-      else if (PAINT[tool]) S.stroke = { kind: 'paint', last: t, mode: null, done: [], id: e.pointerId };
-      else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };
-      setPreview(g, t, sx, sy);
-    }
-
-    function onMove(e) {
-      const [sx, sy] = localPos(e); S.mouse = [sx, sy]; S.hasMouse = true;
-      if (e.pointerType === 'touch' && S.ptrs.has(e.pointerId)) S.ptrs.set(e.pointerId, [sx, sy]);
-      if (S.gesture && S.ptrs.size >= 2) { updateGesture(); return; }
-      if (S.pan) { cam.pan(sx - S.pan.x, sy - S.pan.y); S.pan.x = sx; S.pan.y = sy; return; }
-      const g = getGame(); if (!g || !hooks.active()) return;
-      const t = cam.tileAt(sx, sy), st = S.stroke;
-      if (st && (st.id === e.pointerId || st.pending)) {
-        if (st.kind === 'road') roadAdvance(g, t, sx, sy);
-        else if (st.kind === 'erase') eraseAlong(g, t);
-        else if (st.kind === 'paint') paintAlong(g, t, sx, sy);
-        else if (st.kind === 'box') { st.b = t; setBoxPreview(g, st); return; }
-        else if (st.kind === 'click' && (t[0] !== st.t[0] || t[1] !== st.t[1])) { st.t = t; }
-        setPreview(g, t, sx, sy);
-      } else if (e.pointerType !== 'touch') setPreview(g, t, sx, sy);
-    }
-
-    function onUp(e) {
-      S.ptrs.delete(e.pointerId);
-      if (S.gesture && S.ptrs.size < 2) { S.gesture = null; }
-      if (S.pan && (e.button === 1 || e.button === 0)) { S.pan = null; }
-      const st = S.stroke; if (!st || st.id !== e.pointerId) return;
-      S.stroke = null;
-      const g = getGame(); if (!g) return;
-      const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
-      if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
-      // A drag into the next tile ends before the stroke has a heading (see
-      // roadAdvance), so nothing was laid yet: lay that one link now.
-      if (st.kind === 'road' && !st.did && Math.max(Math.abs(t[0] - st.last[0]), Math.abs(t[1] - st.last[1])) === 1 && !buildingAt(g, t)) {
-        if (!tryLink(g, st, t, sx, sy)) showTip(st.failReason, sx, sy);
-      }
-      if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
-      else if (st.kind === 'paint') { if (st.done.length) pushHistory({ type: 'paint', undo: st.done }); }
-      else if (st.kind === 'click') {
-        // a sign clicked again turns; undo turns it back
-        const had = S.tool === 'sign' ? (g.signs || []).find(s => s.x === t[0] && s.y === t[1]) : null;
-        const prev = had ? had.line : null;
-        const act = { type: S.tool, tile: t }, res = sim.act(g, act);
-        if (res.ok) { pushHistory({ type: S.tool, tile: t, prev }); hooks.changed(); } else showTip(res.reason, sx, sy);
-      } else if (st.kind === 'line') {
-        const b = snapEnd(g, st.a, t);
-        if (b[0] === st.a[0] && b[1] === st.a[1] && S.tool === 'highway' && !st.clicked) {
-          // a click without a drag: keep the start and wait for a click on the end
-          st.pending = true; st.clicked = true; st.id = null; S.stroke = st; setPreview(g, t, sx, sy); return;
-        }
-        if (b[0] === st.a[0] && b[1] === st.a[1]) { showTip(null); }
-        else {
-          const act = lineAction(S.tool, st.a, b), res = sim.act(g, act);
-          if (res.ok) { pushHistory({ type: S.tool, act, id: S.tool === 'highway' ? g.highways[g.highways.length - 1].id : null }); hooks.changed(); } else showTip(res.reason, sx, sy);
-        }
-      }
-      if (e.pointerType === 'touch') S.preview = null; else setPreview(g, t, sx, sy);
-    }
-
-    function beginGesture() {
-      const p = [...S.ptrs.values()];
-      S.gesture = { d: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mx: (p[0][0] + p[1][0]) / 2, my: (p[0][1] + p[1][1]) / 2 };
-      S.preview = null; hooks.tip(null);
-    }
-    function updateGesture() {
-      const p = [...S.ptrs.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2, gs = S.gesture;
-      cam.pan(mx - gs.mx, my - gs.my); cam.zoomAt(mx, my, d / gs.d); gs.d = d; gs.mx = mx; gs.my = my;
-    }
-    function onWheel(e) {
-      e.preventDefault(); const [sx, sy] = localPos(e);
-      cam.zoomAt(sx, sy, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
-      const g = getGame(); if (g && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(sx, sy), sx, sy);
-    }
-    function onLeave(e) { if (!S.stroke && e.pointerType !== 'touch') { S.preview = null; hooks.tip(null); } }
-
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerup', onUp);
-    canvas.addEventListener('pointercancel', e => { S.ptrs.delete(e.pointerId); S.stroke = null; S.pan = null; S.gesture = null; });
-    canvas.addEventListener('pointerleave', onLeave);
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
-    canvas.style.touchAction = 'none';
-
-    // ----- history and undo -----
-    function pushHistory(item) { S.history.push(item); if (S.history.length > 12) S.history.shift(); }
-    function undo() {
-      const g = getGame(); if (!g || !S.history.length) return false;
-      const h = S.history.pop();
-      const erase = t => sim.act(g, { type: 'erase', tile: t });
-      let res = { ok: true };
-      // erasing a stroke's last tile also clears its first when that was the only link
-      if (h.type === 'road') { for (const t of [...h.tiles].reverse()) { const r = erase(t); if (!r.ok && r.reason !== 'Nothing to erase') res = r; } }
-      else if (h.type === 'bridge') res = h.act.path.length > 2 ? erase(h.act.path[1]) : { ok: false, reason: "Can't undo that, erase it" };
-      else if (h.type === 'tunnel') {
-        const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
-        res = erase([a[0] + dx, a[1] + dy]);
-      } else if (h.type === 'light' || h.type === 'roundabout') res = sim.act(g, { type: 'unplace', what: h.type, tile: h.tile });
-      else if (h.type === 'sign') res = h.prev === null || h.prev === undefined ? sim.act(g, { type: 'unplace', what: 'sign', tile: h.tile }) : sim.act(g, { type: 'sign', tile: h.tile, line: h.prev });
-      else if (h.type === 'paint') { for (const u of [...h.undo].reverse()) { const r = sim.act(g, { type: 'paint', ...u }); if (!r.ok) res = r; } }
-      else if (h.type === 'highway') res = sim.act(g, { type: 'unplace', what: 'highway', id: h.id });
-      else res = { ok: false, reason: "Can't undo that, erase it" };
-      if (res.ok) { hooks.build('untick'); hooks.changed(); }
-      else showTip(res.reason, S.mouse[0], S.mouse[1]);
-      return res.ok;
-    }
-
-    return {
-      state: S,
-      get tool() { return S.tool; },
-      setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
-      get preview() { return S.preview; },
-      // true while a build stroke (road, bridge, tunnel, highway) is held down
-      get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box' || S.stroke.kind === 'paint'); },
-      // a highway start is placed and waits for a click on its end
-      get pendingLine() { return !!S.stroke && !!S.stroke.pending; },
-      get mouse() { return S.mouse; },
-      get hasMouse() { return S.hasMouse; },
-      clearHistory() { S.history.length = 0; S.stroke = null; S.preview = null; },
-      undo,
-      refreshPreview() { const g = getGame(); if (g && S.hasMouse && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(S.mouse[0], S.mouse[1]), S.mouse[0], S.mouse[1]); },
-      cancel() { S.stroke = null; S.preview = null; S.pan = null; hooks.tip(null); },
-    };
-  }
-  return { snapStep, createInput };
-})();
-
-// ---- src/audio/audio.js ----
-const $m7 = (() => {
-  // Web Audio synth, no files (notes/art.md, Sound). One master volume.
-  const NOTE = { amber: 523.25, cyan: 587.33, pink: 659.25, lime: 783.99, violet: 880 }; // C major pentatonic
-
-  function createAudio() {
-    let ctx = null, master = null, humGain = null, humFilter = null, volume = 0.7, hidden = false, chimes = [], overFade = false;
-
-    function ensure() {
-      if (ctx) return ctx;
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-      try {
-        ctx = new AC(); master = ctx.createGain(); master.gain.value = volume * volume * 0.8; master.connect(ctx.destination);
-        // city hum: looped low-passed noise
-        const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
-        for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.04 * w) / 1.04; d[i] = last * 8; }
-        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-        humFilter = ctx.createBiquadFilter(); humFilter.type = 'lowpass'; humFilter.frequency.value = 160;
-        humGain = ctx.createGain(); humGain.gain.value = 0;
-        src.connect(humFilter); humFilter.connect(humGain); humGain.connect(master); src.start();
-      } catch (e) { ctx = null; return null; }
-      return ctx;
-    }
-    const ok = () => ctx && ctx.state !== 'closed' && !hidden;
-
-    function tone(freq, t0, dur, { type = 'sine', vol = 0.2, attack = 0.01, to = null, dest = null } = {}) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = type; o.frequency.setValueAtTime(freq, t0); if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + dur);
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g); g.connect(dest || master); o.start(t0); o.stop(t0 + dur + 0.05);
-    }
-    function noiseBurst(t0, dur, freq, vol, reverse = false) {
-      const n = Math.floor(ctx.sampleRate * dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < n; i++) { const k = reverse ? i / n : 1 - i / n; d[i] = (Math.random() * 2 - 1) * k * k; }
-      const s = ctx.createBufferSource(); s.buffer = buf; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
-      const g = ctx.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(master); s.start(t0);
-    }
-
-    return {
-      unlock() { ensure(); if (ctx && ctx.state === 'suspended' && !hidden) ctx.resume(); },
-      setVolume(v) { volume = Math.min(1, Math.max(0, v)); if (master) master.gain.setTargetAtTime(volume * volume * 0.8, ctx.currentTime, 0.03); },
-      setHidden(h) { hidden = h; if (!ctx) return; if (h) ctx.suspend(); else ctx.resume(); },
-      // cars: number on the road; running: hum on only while a run is live
-      hum(cars, running) {
-        if (!ctx || !humGain) return;
-        const target = running && !overFade ? Math.min(0.1, 0.012 + cars * 0.0016) : 0;
-        humGain.gain.setTargetAtTime(target, ctx.currentTime, 0.4);
-        humFilter.frequency.setTargetAtTime(150 + Math.min(cars, 60) * 4, ctx.currentTime, 0.4);
-      },
-      resetRun() { overFade = false; },
-      arrive(colour) {
-        if (!ok()) return; const now = ctx.currentTime;
-        chimes = chimes.filter(t => now - t < 1); if (chimes.length >= 4) return;
-        const vol = 0.14 / (1 + chimes.length * 0.7); chimes.push(now);
-        const f = NOTE[colour] || 660;
-        tone(f, now, 0.9, { vol, attack: 0.004 }); tone(f * 2.01, now, 0.4, { vol: vol * 0.25, attack: 0.004 });
-      },
-      warn(level = 1) {
-        if (!ok()) return; const t = ctx.currentTime, v = level > 1 ? 0.2 : 0.15;
-        tone(196, t, 0.28, { vol: v, type: 'triangle' }); tone(165, t + 0.2, 0.34, { vol: v, type: 'triangle' });
-      },
-      spawn(bright) {
-        if (!ok()) return; const t = ctx.currentTime;
-        const notes = bright ? [392, 587.33, 783.99] : [293.66, 392];
-        notes.forEach((f, i) => tone(f, t + i * 0.09, bright ? 1.2 : 0.9, { vol: bright ? 0.07 : 0.05, attack: 0.25 }));
-      },
-      tick(i = 0) { if (!ok()) return; const t = ctx.currentTime; tone(520 + (i % 5) * 18, t, 0.05, { vol: 0.07, type: 'triangle', attack: 0.002 }); },
-      untick() { if (!ok()) return; const t = ctx.currentTime; tone(380, t, 0.06, { vol: 0.06, type: 'triangle', attack: 0.002, to: 520 }); },
-      thunk() { if (!ok()) return; const t = ctx.currentTime; tone(130, t, 0.16, { vol: 0.25, to: 70, attack: 0.003 }); noiseBurst(t, 0.06, 500, 0.05); },
-      card() { if (!ok()) return; const t = ctx.currentTime; [261.63, 329.63, 392, 493.88].forEach((f, i) => tone(f, t + i * 0.04, 1.4, { vol: 0.07, type: 'triangle', attack: 0.03 })); },
-      over() {
-        if (!ctx) return; overFade = true; if (humGain) humGain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-        if (!ok()) return; const t = ctx.currentTime;
-        [[440, 0], [349.23, 0.5], [293.66, 1.0], [220, 1.5]].forEach(([f, d]) => tone(f, t + d, 2.4, { vol: 0.08, type: 'triangle', attack: 0.15 }));
-      },
-      click() { if (!ok()) return; tone(900, ctx.currentTime, 0.03, { vol: 0.025, attack: 0.002 }); },
-    };
-  }
-  return { createAudio };
-})();
-
-// ---- src/ui/icons.js ----
-const $m8 = (() => {
-  // Small tray icons (24px) and large card icons (64px), line style per art.md.
-  const TRAY = {
-    road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20 L10 4 M20 20 L14 4"/><path d="M12 7v2 M12 12v2 M12 17v2" stroke-width="1.6"/></svg>',
-    light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="3" width="8" height="18" rx="4"/><circle cx="12" cy="8" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/></svg>',
-    roundabout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><path d="M12 2v4 M12 18v4 M2 12h4 M18 12h4"/></svg>',
-    bridge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h20 M2 15h20"/><path d="M5 15c0-3 3-4 7-4s7 1 7 4" stroke-width="1.6"/></svg>',
-    tunnel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 20V12a9 9 0 0 1 18 0v8"/><path d="M8 20v-7a4 4 0 0 1 8 0v7" stroke-width="1.6"/></svg>',
-    highway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18 L21 7"/><path d="M3 22 L21 11" stroke-width="1.6"/><path d="M7 20v-4 M17 14v-4" stroke-width="1.6"/></svg>',
-    oneway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h16 M14 7l5 5-5 5"/></svg>',
-    sign: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z"/><path d="M12 8.5l3.5 3.5-3.5 3.5-3.5-3.5z" fill="currentColor" stroke="none" opacity=".55"/></svg>',
-    fast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l6 6-6 6 M12 6l6 6-6 6"/></svg>',
-    erase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12 M18 6L6 18"/></svg>',
-  };
-  const CARD = {
-    light: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><rect x="22" y="6" width="20" height="52" rx="10"/><circle cx="32" cy="21" r="3.5" fill="#fff1c1" opacity=".5"/><circle cx="32" cy="32" r="3.5"/><circle cx="32" cy="43" r="3.5"/></svg>',
-    roundabout: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><circle cx="32" cy="32" r="16"/><circle cx="32" cy="32" r="6" fill="#fff1c1" opacity=".25" stroke="none"/><path d="M32 4v12 M32 48v12 M4 32h12 M48 32h12"/></svg>',
-    bridge: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M4 24h56 M4 40h56"/><path d="M12 40c0-9 8-12 20-12s20 3 20 12" stroke-width="2.5"/><path d="M20 40v-7 M32 40v-12 M44 40v-7" stroke-width="2"/></svg>',
-    tunnel: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M8 56V34a24 24 0 0 1 48 0v22"/><path d="M20 56V36a12 12 0 0 1 24 0v20" stroke-width="2.5"/><path d="M32 56v-6 M32 44v-3" stroke-width="2"/></svg>',
-    highway: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M6 40 L58 18"/><path d="M6 48 L58 26"/><path d="M14 44v12 M50 29v12" stroke-width="2.5"/></svg>',
-    oneway: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22h52 M6 42h52" stroke-width="2.5" opacity=".5"/><path d="M14 32h32 M38 24l8 8-8 8"/></svg>',
-    sign: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linejoin="round"><path d="M32 6l26 26-26 26L6 32z"/><path d="M32 18l14 14-14 14-14-14z" fill="#fff1c1" opacity=".35" stroke="none"/></svg>',
-    fast: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16l16 16-16 16 M30 16l16 16-16 16"/><path d="M50 22v20" stroke-width="2.5" opacity=".5"/></svg>',
-    road: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M14 56 L26 8 M50 56 L38 8"/><path d="M32 14v6 M32 28v6 M32 42v6" stroke-width="2.5"/></svg>',
-  };
-  const PLAY = '<svg width="10" height="12" viewBox="0 0 10 12"><rect x="1" y="1" width="3" height="10" rx="1" fill="currentColor"/><rect x="6" y="1" width="3" height="10" rx="1" fill="currentColor"/></svg>';
-  const GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2"/></svg>';
-  const LABEL = { road: 'Road', light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel', highway: 'Highway', oneway: 'One-way street', sign: 'Priority sign', fast: 'Fast lane', erase: 'Erase' };
-  return { TRAY, CARD, PLAY, GEAR, LABEL };
-})();
-
-// ---- src/ui/hud.js ----
-const $m9 = (() => {
-  const { TRAY, PLAY, GEAR, LABEL } = $m8;
-
-  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const dayName = i => DAYS[((i % 7) + 7) % 7];
-  function fmtTime(s) { if (!(s > 0)) return '0:00'; s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
-  const fmtNum = n => Math.round(n || 0).toLocaleString('en-US');
-  const TOOLS = ['road', 'light', 'roundabout', 'sign', 'bridge', 'tunnel', 'highway', 'oneway', 'fast'];
-
-  // h: { speed(n), tool(name), menu() }
-  function createHud(root, h) {
-    root.insertAdjacentHTML('beforeend', `
-    <div class="panel tl hidden" id="tl">
-      <div class="day">
-        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="2"/><circle id="pie" cx="17" cy="17" r="7" fill="none" stroke="#fff1c1" stroke-width="14" stroke-dasharray="0 44" transform="rotate(-90 17 17)" opacity=".85"/></svg>
-        <div><div class="dname" id="dname">Monday</div><div class="dnum" id="dnum">Day 1</div></div>
-      </div>
-      <div class="speed"><button data-s="0" aria-label="Pause">${PLAY}</button><button data-s="1">1×</button><button data-s="2">2×</button><button data-s="4">4×</button><button id="gear" aria-label="Menu">${GEAR}</button></div>
-    </div>
-    <div class="panel tr hidden" id="tr">
-      <div class="stat"><span class="lbl">Avg commute</span><span class="val" id="avg">0:00</span></div>
-      <div class="stat"><span class="lbl">Score</span><span class="val" id="score">0</span></div>
-    </div>
-    <div class="panel tray hidden" id="tray"></div>
-    <div class="tip hidden" id="tip"></div>
-    <div class="info hidden" id="info"></div>`);
-    const $ = id => root.querySelector('#' + id);
-    const tl = $('tl'), tr = $('tr'), tray = $('tray'), tipEl = $('tip'), infoEl = $('info');
-    const cache = {};
-    const set = (k, el, v, fn) => { if (cache[k] !== v) { cache[k] = v; fn ? fn(el, v) : (el.textContent = v); } };
-    tl.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => h.speed(+b.dataset.s)));
-    $('gear').addEventListener('click', () => h.menu());
-    let shown = [], seen = new Set(['road']);
-
-    function buildTray(game) {
-      for (const t of TOOLS) if (game.inventory[t] > 0) seen.add(t);
-      const list = TOOLS.filter(t => seen.has(t));
-      if (list.join() === shown.join() && tray.childElementCount) return;
-      shown = list;
-      tray.innerHTML = list.map(t => `<button class="tool" data-t="${t}" aria-label="${LABEL[t]}" title="${LABEL[t]}">${TRAY[t]}<span class="n" data-n="${t}">0</span></button>`).join('')
-        + `<div class="sep"></div><button class="tool" data-t="erase" aria-label="Erase" title="Erase">${TRAY.erase}<span class="n">&nbsp;</span></button>`;
-      tray.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => h.tool(b.dataset.t)));
-      cache.tool = null; for (const k in cache) if (k[0] === 'n') delete cache[k];
-    }
-
-    return {
-      show(on) { for (const e of [tl, tr, tray]) e.classList.toggle('hidden', !on); if (!on) { tipEl.classList.add('hidden'); infoEl.classList.add('hidden'); } },
-      hideTray(on) { tray.classList.toggle('hidden', on); },
-      resetTools() { seen = new Set(['road']); shown = []; tray.innerHTML = ''; for (const k in cache) delete cache[k]; },
-      update(game, s) {
-        const t = game.time;
-        set('dn', $('dname'), dayName(t.weekday));
-        set('d', $('dnum'), 'Day ' + t.day);
-        set('pie', $('pie'), Math.round(t.dayFrac * 88), (e, v) => e.setAttribute('stroke-dasharray', `${v / 2} 44`));
-        set('av', $('avg'), game.trips > 0 ? fmtTime(game.avgCommute) : '–');
-        set('sc', $('score'), fmtNum(game.score));
-        set('sp', tl, s.speed, (e, v) => e.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', +b.dataset.s === v)));
-        buildTray(game);
-        for (const t2 of shown) {
-          const n = game.inventory[t2] | 0, btn = tray.querySelector(`[data-t="${t2}"]`);
-          set('n' + t2, btn, n, (e, v) => { e.querySelector('.n').textContent = v; e.classList.toggle('empty', v <= 0); });
-        }
-        set('tool', tray, s.tool, (e, v) => e.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === v)));
-      },
-      // card for the workplace under the mouse; html is built from numbers only
-      info(html, x, y) {
-        if (!html) { if (cache.info !== null) { cache.info = null; infoEl.classList.add('hidden'); } return; }
-        if (cache.info !== html) { cache.info = html; infoEl.innerHTML = html; }
-        infoEl.classList.remove('hidden');
-        const w = infoEl.offsetWidth || 200, h = infoEl.offsetHeight || 80;
-        infoEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px';
-        infoEl.style.top = Math.max(8, Math.min(innerHeight - h - 24, y)) + 'px';
-      },
-      tip(text, x, y) {
-        if (!text) { tipEl.classList.add('hidden'); return; }
-        tipEl.textContent = text; tipEl.classList.remove('hidden');
-        const w = tipEl.offsetWidth || 120;
-        tipEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px'; tipEl.style.top = Math.max(8, y) + 'px';
-      },
-    };
-  }
-  return { dayName, fmtTime, fmtNum, createHud };
-})();
-
-// ---- src/ui/screens.js ----
-const $m10 = (() => {
-  const { CARD } = $m8;
-  const { dayName, fmtNum } = $m9;
-  const { C } = $m0;
-  const { WEEKLY_ROAD: WEEKLY } = $m2;
-
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-  const HOW = [
-    ['Roads', 'Drag to draw road from a house to a workplace of the same colour. Cars drive on their own. You only have so many road tiles, and erasing gives them back.'],
-    ['Houses and workplaces', 'Each house sends a car to a workplace of its colour, then home. Match them by colour and by the mark in the middle.'],
-    ['Rings', 'A ring fills around a workplace while trips are waiting and drains as cars arrive. Over three quarters it turns red and pulses. A full ring ends the run.'],
-    ['Days', 'A new building shows up every day. Last as many days as you can. Your score counts quick trips more.'],
-    ['Cards', 'On the first trip, then every Sunday, pick one of three cards. Each gives a tool or road. A red line is a catch.'],
-    ['Traffic light', 'Click a crossing. It turns green for whichever side has cars waiting, with a short stop between.'],
-    ['Roundabout', 'Click the middle of a crossing. Needs a 3 by 3 area with no buildings. Steady flow for busy junctions.'],
-    ['Bridge', 'Drag from land across 1 to 4 tiles of water to land on the other side.'],
-    ['Tunnel', 'Drag from land under up to 6 tiles of hill or water. Cars go underground and the surface stays free.'],
-    ['Priority sign', 'Click a crossing. Cars on the road it points along never stop there; the side roads stop and wait for a gap. Click it again to turn it to the other road.'],
-    ['One-way street', 'Drag along a road: cars may then only drive it the way you dragged. Drag the other way to turn it round, or the same way again to make it two-way. Cars must always have a way back, so one-ways go on loops.'],
-    ['Fast lane', 'Drag along a road to make cars drive it faster. Drag over it again to take it off. Good for a long busy stretch.'],
-    ['Highway', 'Click where it starts, then click where it ends (or drag): any angle, 4 to 20 tiles. It passes over everything and joins roads only at its two ends. Right click cancels.'],
-  ];
-  const KEYS = 'Left-drag draws, right-drag erases. With the erase tool (E), drag a box to clear everything inside it. Scroll to zoom, middle-drag or Space-drag to pan. Space pause, 1 2 3 speed, R road, E erase, Ctrl+Z undo, Esc menu.';
-
-  function paintPreview(canvas, terrain) {
-    const h = terrain.length, w = terrain[0].length, k = 4;
-    canvas.width = w * k; canvas.height = h * k;
-    const g = canvas.getContext('2d');
-    const col = { '.': '#121830', '#': '#080b16', p: '#14342c', '~': '#10305a', '^': '#222c4a' };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = col[terrain[y][x]] || C.bg; g.fillRect(x * k, y * k, k, k); }
-  }
-
-  // cb: resetProgress startMap(id) continueRun() pick(i) resume() restart() backToMaps() volume(v) retry() click()
-  function createScreens(root, cb) {
-    const mk = (id, cls = '') => { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.id = id; root.appendChild(d); return d; };
-    const maps = mk('maps'), pick = mk('pick'), pause = mk('pause'), how = mk('how'), over = mk('over', 'clear over');
-    let howFrom = null;
-    const all = { maps, pick, pause, how, over };
-    const show = (el, on) => el.classList.toggle('show', on);
-    const btn = (el, sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', e => { cb.click(); fn(b, e); }));
-
-    function showMaps(list, progress, resume) {
-      maps.innerHTML = `
-        <div class="ohead"><h1>Gridlock</h1><p>Pick a map</p></div>
-        ${resume ? `<div class="cont"><span>${esc(resume.name)} · Day ${resume.day}</span><button class="btn main" id="cont">Continue</button></div>` : ''}
-        <div class="maps">${list.map((m, i) => `
-          <div class="mapcard ${m.locked ? 'locked' : ''}" data-id="${esc(m.id)}">
-            <canvas></canvas><h2>${esc(m.name)}</h2><p class="blurb">${esc(m.blurb)}</p>
-            <div class="best">${m.locked ? 'Last 25 days on ' + esc(list[i - 1].name) + ' to unlock' : (progress.best[m.id] ? `Best ${progress.best[m.id].days} days · ${fmtNum(progress.best[m.id].score)}` : 'Not played yet')}</div>
-          </div>`).join('')}</div>
-        <div class="links"><button id="howlink">How to play</button><button id="resetlink">Reset progress</button></div>
-        <div class="credit">A GAME BY CUBICOBELUS</div>`;
-      maps.querySelectorAll('.mapcard').forEach((el, i) => {
-        paintPreview(el.querySelector('canvas'), list[i].terrain);
-        if (!list[i].locked) el.addEventListener('click', () => { cb.click(); cb.startMap(list[i].id); });
-      });
-      const c = maps.querySelector('#cont'); if (c) c.addEventListener('click', () => { cb.click(); cb.continueRun(); });
-      maps.querySelector('#howlink').addEventListener('click', () => { cb.click(); showHow('maps'); });
-      maps.querySelector('#resetlink').addEventListener('click', () => { if (confirm('Reset all progress? This clears your best scores, unlocked maps and any saved run.')) cb.resetProgress(); });
-      show(maps, true);
-    }
-
-    function showPick(game) {
-      const t = game.time;
-      pick.innerHTML = `<div class="ohead"><h1>Pick a card</h1><p>${dayName(t.weekday)} · day ${t.day}${t.weekday === 6 ? ' · +' + WEEKLY + ' road this week' : ''}</p></div>
-        <div class="cards">${game.offer.map((o, i) => `
-          <button class="card" data-i="${i}">${CARD[o.tool] || CARD.road}<h2>${esc(o.title)}</h2><div class="give">${esc(o.give)}</div>${o.downside ? `<div class="cost">${esc(o.downside)}</div>` : ''}</button>`).join('')}</div>`;
-      btn(pick, '.card', b => cb.pick(+b.dataset.i));
-      show(pick, true);
-    }
-
-    function showPause(vol) {
-      pause.innerHTML = `<div class="box"><h2>Paused</h2>
-        <button class="btn main" data-a="resume">Resume</button>
-        <button class="btn" data-a="restart">Restart</button>
-        <button class="btn" data-a="how">How to play</button>
-        <button class="btn" data-a="maps">Back to maps</button>
-        <label class="vol">Volume<input type="range" min="0" max="100" value="${Math.round(vol * 100)}" id="vol"></label></div>`;
-      btn(pause, '[data-a]', b => { const a = b.dataset.a; if (a === 'resume') cb.resume(); else if (a === 'restart') cb.restart(); else if (a === 'how') showHow('pause'); else cb.backToMaps(); });
-      pause.querySelector('#vol').addEventListener('input', e => cb.volume(+e.target.value / 100));
-      show(pause, true);
-    }
-
-    function showHow(from) {
-      howFrom = from;
-      how.innerHTML = `<div class="box how"><h2>How to play</h2>
-        ${HOW.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}
-        <div><h3>Controls</h3><p class="k">${KEYS}</p></div>
-        <button class="btn main" id="howback">Back</button></div>`;
-      how.querySelector('#howback').addEventListener('click', () => { cb.click(); hideHow(); });
-      show(how, true); if (from === 'pause') show(pause, false);
-    }
-    function hideHow() { show(how, false); if (howFrom === 'pause') show(pause, true); howFrom = null; }
-
-    function showOver(info) {
-      over.innerHTML = `<div class="box"><div class="big">${info.days}<small>${info.days === 1 ? 'day' : 'days'}</small></div>
-        <div class="sc">Score ${fmtNum(info.score)}</div>
-        <div class="why">${info.best ? 'New best. ' : ''}${esc(info.why)}</div>
-        ${info.cause ? `<div class="cause">${esc(info.cause)}</div>` : ''}
-        <div class="row"><button class="btn main" data-a="retry">Retry</button><button class="btn" data-a="maps">Maps</button></div></div>`;
-      btn(over, '[data-a]', b => (b.dataset.a === 'retry' ? cb.retry() : cb.backToMaps()));
-      show(over, true);
-    }
-
-    return {
-      showMaps, showPick, showPause, showHow, showOver,
-      hide(name) { if (name === 'how') hideHow(); else show(all[name], false); },
-      hideAll() { for (const k in all) show(all[k], false); howFrom = null; },
-      isOpen(name) { return all[name].classList.contains('show'); },
-      anyModal() { return ['pick', 'pause', 'how'].some(k => all[k].classList.contains('show')); },
-    };
-  }
-  return { paintPreview, createScreens };
-})();
-
-// ---- src/ui/store.js ----
-const $m11 = (() => {
-  // Browser storage. Every access is wrapped; the game works without it.
-  const PK = 'commute.progress', RK = 'commute.resume';
-  // Save format version. A save with no v is v1 (older saves are kept); a newer v is ignored.
-  const VERSION = 1;
-  const known = o => o && typeof o === 'object' && (o.v === undefined || (typeof o.v === 'number' && o.v <= VERSION));
-
-  function loadProgress() {
-    const d = { best: {}, unlocked: [], volume: 0.7, tutorialDone: false };
-    try {
-      const o = JSON.parse(localStorage.getItem(PK) || 'null');
-      if (known(o)) {
-        if (o.best && typeof o.best === 'object') d.best = o.best;
-        if (Array.isArray(o.unlocked)) d.unlocked = o.unlocked;
-        if (typeof o.volume === 'number') d.volume = Math.min(1, Math.max(0, o.volume));
-        d.tutorialDone = !!o.tutorialDone;
-      }
-    } catch (e) { /* storage unavailable */ }
-    return d;
-  }
-  function saveProgress(p) { try { localStorage.setItem(PK, JSON.stringify({ ...p, v: VERSION })); } catch (e) { /* ignore */ } }
-
-  function loadResume() {
-    try { const o = JSON.parse(localStorage.getItem(RK) || 'null'); return known(o) && o.state ? o : null; } catch (e) { return null; }
-  }
-  function saveResume(mapId, state, day) { try { localStorage.setItem(RK, JSON.stringify({ v: VERSION, mapId, state, day, at: Date.now() })); } catch (e) { /* ignore */ } }
-  function clearResume() { try { localStorage.removeItem(RK); } catch (e) { /* ignore */ } }
-
-  function clearProgress() { try { localStorage.removeItem(PK); localStorage.removeItem(RK); } catch (e) { /* ignore */ } }
-  return { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress };
-})();
-
 // ---- src/sim/roads.js ----
-const $m12 = (() => {
+const $m5 = (() => {
   // Road tiles -> lane graph (surface, bridge, tunnel and highway layers), and the build actions.
   const T = $m2;
-  const { DIRS, RT, dirIdx, tkey, isLand, inB, terr, idxOf, buildingAt } = $m5;
+  const { DIRS, RT, dirIdx, tkey, isLand, inB, terr, idxOf, buildingAt } = $m4;
 
   const fail = (reason) => ({ ok: false, reason });
   const OK = { ok: true };
@@ -3075,12 +1625,12 @@ const $m12 = (() => {
 })();
 
 // ---- src/sim/path.js ----
-const $m13 = (() => {
+const $m6 = (() => {
   // Route finding over the lane graph: shortest expected travel time (A*), using lane length,
   // speed, turn slow-downs, lights and the recent average wait on each lane.
   const T = $m2;
-  const { RT } = $m5;
-  const { moveFactor, angleIdx } = $m12;
+  const { RT } = $m4;
+  const { moveFactor, angleIdx } = $m5;
 
   class Heap {
     constructor() { this.a = []; }
@@ -3193,12 +1743,12 @@ const $m13 = (() => {
 })();
 
 // ---- src/sim/insight.js ----
-const $m14 = (() => {
+const $m7 = (() => {
   // Read-only traffic insight for the player: where cars lose time, how each
   // workplace's trips are going, and why a run ended. Kept in runtime data only
   // (never saved, never read by the sim), so it cannot change how a run plays.
   const T = $m2;
-  const { RT, tkey, doorTile } = $m5;
+  const { RT, tkey, doorTile } = $m4;
 
   const FADE_S = 20;        // a jam shown on the map fades this long after cars stop waiting there
   const BLAME_S = 60;       // waiting counted against a workplace fades over about a minute
@@ -3352,12 +1902,12 @@ const $m14 = (() => {
 })();
 
 // ---- src/sim/demand.js ----
-const $m15 = (() => {
+const $m8 = (() => {
   // Workplace demand, rings, trips, houses and their cars, score.
   const T = $m2;
-  const { RT, tkey, doorTile } = $m5;
-  const { findRoute } = $m13;
-  const { noteTrip } = $m14;
+  const { RT, tkey, doorTile } = $m4;
+  const { findRoute } = $m6;
+  const { noteTrip } = $m7;
 
   function houseDoorKey(game, hid) {
     const h = RT(game).byId.get(hid);
@@ -3537,14 +2087,14 @@ const $m15 = (() => {
 })();
 
 // ---- src/sim/traffic.js ----
-const $m16 = (() => {
+const $m9 = (() => {
   // Cars, following, crossings, reservations, lights, roundabouts, gridlock check.
   const T = $m2;
-  const { RT, tkey, doorTile } = $m5;
-  const { buildGraph, conflicts, moveFactor, movePoint, angleIdx } = $m12;
-  const { findRoute } = $m13;
-  const { noteWait } = $m14;
-  const { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } = $m15;
+  const { RT, tkey, doorTile } = $m4;
+  const { buildGraph, conflicts, moveFactor, movePoint, angleIdx } = $m5;
+  const { findRoute } = $m6;
+  const { noteWait } = $m7;
+  const { onArrive, onStrand, onLaunchFail, onLaunched, houseDoorKey, workDoorKey } = $m8;
 
   const R = T.STOP_D;
   // per-lane stop line and release distance (longer at merges, see markMerges)
@@ -4234,6 +2784,39 @@ const $m16 = (() => {
     if (step % T.GRIDLOCK_EVERY === 0) gridlockCheck(game);
   }
 
+  // ---------- where to draw a car (drawing only; the sim keeps straight paths) ----------
+  // Through a turn a car follows the curve render.js draws a bend with: a
+  // quadratic from the middle of the edge in, bent at the tile centre, to the
+  // middle of the edge out. The renderer offsets it into the lane, so the car
+  // keeps to its side of the road instead of pivoting on the tile centre.
+  // Returns { x, y, dx, dy } on the road's centre line, or null for the plain pose.
+  const isRoad = (e) => e && e.kind === 'link' && e.layer === 'surface';
+  function drawPose(game, c) {
+    if (c.gh) return null;
+    const g = RT(game).graph, e = g && g.edges.get(c.e);
+    if (!isRoad(e)) return null;
+    let pin, hin, pout, hout, nx, ny, u;
+    if (c.s > e.len / 2) {
+      const nxt = c.rt.length ? g.edges.get(c.rt[0]) : null;
+      if (!isRoad(nxt)) return null;
+      pin = [e.dx, e.dy]; hin = e.len / 2; pout = [nxt.dx, nxt.dy]; hout = nxt.len / 2;
+      nx = e.fx + 0.5 + e.dx * e.len; ny = e.fy + 0.5 + e.dy * e.len; u = c.s - hin;
+    } else {
+      if (c.pdx === e.dx && c.pdy === e.dy) return null;
+      const n = g.nodes.get(e.from);
+      const prev = n && n.in.find((x) => isRoad(x) && Math.abs(x.dx - c.pdx) < 1e-9 && Math.abs(x.dy - c.pdy) < 1e-9);
+      if (!prev) return null;
+      pin = [prev.dx, prev.dy]; hin = prev.len / 2; pout = [e.dx, e.dy]; hout = e.len / 2;
+      nx = e.fx + 0.5; ny = e.fy + 0.5; u = hin + c.s;
+    }
+    if (pin[0] * pout[0] + pin[1] * pout[1] < -0.9) return null; // a U-turn: no curve to follow
+    const t = Math.max(0, Math.min(1, u / (hin + hout))), v = 1 - t;
+    const ax = -pin[0] * hin, ay = -pin[1] * hin, bx = pout[0] * hout, by = pout[1] * hout; // ends, from the tile centre
+    const hx = v * pin[0] * hin + t * pout[0] * hout, hy = v * pin[1] * hin + t * pout[1] * hout;
+    const l = Math.hypot(hx, hy) || 1;
+    return { x: nx + v * v * ax + t * t * bx, y: ny + v * v * ay + t * t * by, dx: hx / l, dy: hy / l };
+  }
+
   // ---------- checks used by tests and the headless runner ----------
   function lanePos(rt, c) {
     const e = edgeOf(rt, c);
@@ -4306,15 +2889,1468 @@ const $m16 = (() => {
     }
     return out;
   }
-  return { rebuildRes, edgeOf, rebuildLanes, refreshGraph, mustStop, orderRequests, gridlockCheck, trafficStep, auditCars };
+  return { rebuildRes, edgeOf, rebuildLanes, refreshGraph, mustStop, orderRequests, gridlockCheck, trafficStep, drawPose, auditCars };
+})();
+
+// ---- src/render/render.js ----
+const $m10 = (() => {
+  const { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } = $m0;
+  const { GRACE } = $m2;
+  const { drawPose } = $m9;
+
+  const TAU = Math.PI * 2;
+  const DOTS = GRACE;           // waiting-trip dots before the ring starts
+  const P = (x, y) => [(x + .5) * T, (y + .5) * T];
+
+  function glowSprite(color, r) {
+    const s = Math.ceil(r * 2 * 3), c = document.createElement('canvas');
+    c.width = c.height = s;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    return c;
+  }
+  function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  const tcell = (m, x, y) => (x < 0 || y < 0 || x >= m.w || y >= m.h) ? '#' : (m.terrain[y][x] || '#');
+
+  function createRenderer(canvas) {
+    // desynchronized: low-latency canvas, so the hover box keeps up with the real mouse
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    let dpr = 1, vw = 800, vh = 600;
+    const sprites = {
+      head: glowSprite('rgba(255,241,193,.75)', 5), tail: glowSprite('rgba(255,75,58,.8)', 5),
+      ghost: glowSprite('rgba(255,255,255,.5)', 6),
+    };
+    const st = {
+      prev: new Map(), last: new Map(), ghosts: [], seen: new Map(), pulses: new Map(),
+      newWorks: new Set(), roadSig: '', road: null, mapKey: null,
+    };
+    const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
+
+    function resize() {
+      // capped at 2: 2.5 drew 56% more pixels for little gain (P-12)
+      dpr = Math.min(window.devicePixelRatio || 1, 2); vw = window.innerWidth; vh = window.innerHeight;
+      canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+      canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
+      return [vw, vh];
+    }
+    function reset(game) {
+      st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.roadSig = ''; st.ghostInit = false;
+      if (game) { for (const h of game.houses) st.seen.set('h' + h.id, -1e9); for (const w of game.works) st.seen.set('w' + w.id, -1e9); }
+    }
+    // a car's drawn pose: rounded through turns (drawPose), else the sim's own
+    const poseOf = (game, c) => drawPose(game, c) || c;
+    function snapshot(game) { st.prev.clear(); for (const c of game.cars) { const p = poseOf(game, c); st.prev.set(c.id, { x: p.x, y: p.y, dx: p.dx, dy: p.dy }); } }
+    const pulse = (workId, now) => st.pulses.set(workId, now);
+    const markNew = (workId) => st.newWorks.add(workId);
+
+    // ---------- terrain ----------
+    function rr(x, y, w, h, rad) { ctx.beginPath(); if (rad.some(Boolean)) ctx.roundRect(x, y, w, h, rad); else ctx.rect(x, y, w, h); }
+    function drawTerrain(game, x0, y0, x1, y1, zoom, now) {
+      const m = game.map, R = 11;
+      const radii = (same, x, y, e) => {
+        const u = same(x, y - 1), d = same(x, y + 1), l = same(x - 1, y), r = same(x + 1, y);
+        const q = (a, b, dg) => (!a && !b && !dg) ? R + e : 0;
+        return [q(u, l, same(x - 1, y - 1)), q(u, r, same(x + 1, y - 1)), q(d, r, same(x + 1, y + 1)), q(d, l, same(x - 1, y + 1))];
+      };
+      // ground and edge tiles
+      ctx.fillStyle = C.bg; ctx.fillRect(0, 0, m.w * T, m.h * T);
+      ctx.fillStyle = C.edgeTile;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tcell(m, x, y) === '#' && x >= 0 && y >= 0 && x < m.w && y < m.h) ctx.fillRect(x * T, y * T, T, T);
+      // parks
+      const isP = (x, y) => tcell(m, x, y) === 'p';
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!isP(x, y)) continue;
+        ctx.fillStyle = C.park; rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isP, x, y, .5)); ctx.fill();
+      }
+      ctx.fillStyle = C.tree;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!isP(x, y)) continue;
+        for (let i = 0; i < 2; i++) { const a = hash(x * 3 + i, y), b = hash(x, y * 3 + i + 7); ctx.beginPath(); ctx.arc((x + .2 + a * .6) * T, (y + .2 + b * .6) * T, 3.5 + hash(x + i, y + 5) * 2.5, 0, TAU); ctx.fill(); }
+      }
+      // hills
+      const isH = (x, y) => tcell(m, x, y) === '^';
+      ctx.fillStyle = C.hill;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!isH(x, y)) continue;
+        rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isH, x, y, .5)); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1; ctx.lineCap = 'round';
+      for (const k of [7, 13]) {
+        ctx.beginPath();
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          if (!isH(x, y)) continue;
+          const px = x * T, py = y * T, u = isH(x, y - 1), d = isH(x, y + 1), l = isH(x - 1, y), r = isH(x + 1, y);
+          if (!u) { const a = (l && !isH(x - 1, y - 1)) ? 0 : k, b = (r && !isH(x + 1, y - 1)) ? T : T - k; ctx.moveTo(px + a, py + k); ctx.lineTo(px + b, py + k); }
+          if (!d) { const a = (l && !isH(x - 1, y + 1)) ? 0 : k, b = (r && !isH(x + 1, y + 1)) ? T : T - k; ctx.moveTo(px + a, py + T - k); ctx.lineTo(px + b, py + T - k); }
+          if (!l) { const a = (u && !isH(x - 1, y - 1)) ? 0 : k, b = (d && !isH(x - 1, y + 1)) ? T : T - k; ctx.moveTo(px + k, py + a); ctx.lineTo(px + k, py + b); }
+          if (!r) { const a = (u && !isH(x + 1, y - 1)) ? 0 : k, b = (d && !isH(x + 1, y + 1)) ? T : T - k; ctx.moveTo(px + T - k, py + a); ctx.lineTo(px + T - k, py + b); }
+        }
+        ctx.stroke();
+      }
+      // water: edge pass then fill pass
+      const isW = (x, y) => tcell(m, x, y) === '~';
+      ctx.fillStyle = C.waterEdge;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!isW(x, y)) continue; rr(x * T - 2.5, y * T - 2.5, T + 5, T + 5, radii(isW, x, y, 2.5)); ctx.fill();
+      }
+      ctx.fillStyle = C.water;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!isW(x, y)) continue; rr(x * T - .5, y * T - .5, T + 1, T + 1, radii(isW, x, y, .5)); ctx.fill();
+      }
+      // grid dots, only up close
+      if (zoom > 0.45) {
+        ctx.fillStyle = 'rgba(255,255,255,.045)';
+        for (let y = Math.max(0, y0); y <= Math.min(m.h, y1 + 1); y++) for (let x = Math.max(0, x0); x <= Math.min(m.w, x1 + 1); x++) ctx.fillRect(x * T - 1, y * T - 1, 2, 2);
+      }
+      // map bounds
+      ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-2, -2, m.w * T + 4, m.h * T + 4, 12); ctx.stroke();
+    }
+
+    // ---------- build grid: tile outlines that fade in while a road is being drawn ----------
+    function drawBuildGrid(game, x0, y0, x1, y1, f, now) {
+      const target = f.drawing ? 1 : 0, dt = Math.min(.1, (now - (st.gridT || now)) / 1000);
+      st.gridT = now;
+      st.grid = (st.grid || 0) + (target - (st.grid || 0)) * Math.min(1, dt * (target ? 14 : 8));
+      if (st.grid < .01) { st.grid = 0; return; }
+      const m = game.map, a = st.grid;
+      const gx0 = Math.max(0, x0), gy0 = Math.max(0, y0), gx1 = Math.min(m.w, x1 + 1), gy1 = Math.min(m.h, y1 + 1);
+      const lines = () => {
+        ctx.beginPath();
+        for (let x = gx0; x <= gx1; x++) { ctx.moveTo(x * T, gy0 * T); ctx.lineTo(x * T, gy1 * T); }
+        for (let y = gy0; y <= gy1; y++) { ctx.moveTo(gx0 * T, y * T); ctx.lineTo(gx1 * T, y * T); }
+      };
+      ctx.lineWidth = 1; ctx.lineCap = 'butt';
+      // faint grid over the whole view
+      ctx.strokeStyle = `rgba(200,210,235,${.07 * a})`; lines(); ctx.stroke();
+      // brighter near the cursor so the next tiles read clearly
+      if (f.mouse) {
+        const [mx, my] = f.cam.toWorld(f.mouse[0], f.mouse[1]), r = T * 4.5;
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, r);
+        g.addColorStop(0, `rgba(220,228,250,${.16 * a})`); g.addColorStop(1, 'rgba(220,228,250,0)');
+        // only the lines inside the glow
+        const bx0 = Math.max(gx0, Math.floor((mx - r) / T)), bx1 = Math.min(gx1, Math.ceil((mx + r) / T));
+        const by0 = Math.max(gy0, Math.floor((my - r) / T)), by1 = Math.min(gy1, Math.ceil((my + r) / T));
+        ctx.beginPath();
+        for (let x = bx0; x <= bx1; x++) { ctx.moveTo(x * T, by0 * T); ctx.lineTo(x * T, by1 * T); }
+        for (let y = by0; y <= by1; y++) { ctx.moveTo(bx0 * T, y * T); ctx.lineTo(bx1 * T, y * T); }
+        ctx.strokeStyle = g; ctx.stroke();
+      }
+      ctx.lineCap = 'round';
+    }
+
+    // ---------- roads ----------
+    function buildRoads(game) {
+      let sig = game.links.length * 7 + game.map.w;
+      for (const l of game.links) sig = (sig * 31 + l.a[0] * 977 + l.a[1] * 131 + l.b[0] * 17 + l.b[1] * 3 + (l.kind === 'bridge' ? 5 : 0) + (l.fast ? 7 : 0) + (l.ow || 0) * 11) | 0;
+      if (sig === st.roadSig && st.road) return st.road;
+      st.roadSig = sig;
+      const W = game.map.w, adj = new Map();
+      const add = (a, b) => { const k = a[1] * W + a[0]; if (!adj.has(k)) adj.set(k, { x: a[0], y: a[1], n: [] }); const o = adj.get(k); if (!o.n.some(n => n[0] === b[0] && n[1] === b[1])) o.n.push(b); };
+      for (const l of game.links) { add(l.a, l.b); add(l.b, l.a); }
+      const path = new Path2D();
+      for (const t of adj.values()) {
+        const c = P(t.x, t.y), mids = t.n.map(n => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; });
+        if (t.n.length === 2) {
+          const d0 = [t.n[0][0] - t.x, t.n[0][1] - t.y], d1 = [t.n[1][0] - t.x, t.n[1][1] - t.y];
+          path.moveTo(mids[0][0], mids[0][1]);
+          if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) path.lineTo(mids[1][0], mids[1][1]);
+          else path.quadraticCurveTo(c[0], c[1], mids[1][0], mids[1][1]);
+        } else for (const m of mids) { path.moveTo(c[0], c[1]); path.lineTo(m[0], m[1]); }
+      }
+      const rails = [];
+      for (const l of game.links) if (l.kind === 'bridge') rails.push(l);
+      // fast lanes follow the road's own shape: a curve where both roads of a
+      // bend are fast, else straight out from the tile centre
+      const fast = new Path2D(), arrows = [];
+      const lk = new Map();
+      const addL = (a, b, l) => { const k = a[1] * W + a[0]; if (!lk.has(k)) lk.set(k, { x: a[0], y: a[1], n: [] }); lk.get(k).n.push([b, l]); };
+      let anyFast = false;
+      for (const l of game.links) { addL(l.a, l.b, l); addL(l.b, l.a, l); if (l.fast) anyFast = true; }
+      if (anyFast) for (const t of lk.values()) {
+        const c = P(t.x, t.y), mid = (n) => { const q = P(n[0], n[1]); return [(c[0] + q[0]) / 2, (c[1] + q[1]) / 2]; };
+        if (t.n.length === 2 && t.n[0][1].fast && t.n[1][1].fast) {
+          const [m0, m1] = [mid(t.n[0][0]), mid(t.n[1][0])];
+          const d0 = [t.n[0][0][0] - t.x, t.n[0][0][1] - t.y], d1 = [t.n[1][0][0] - t.x, t.n[1][0][1] - t.y];
+          fast.moveTo(m0[0], m0[1]);
+          if (d0[0] + d1[0] === 0 && d0[1] + d1[1] === 0) fast.lineTo(m1[0], m1[1]); else fast.quadraticCurveTo(c[0], c[1], m1[0], m1[1]);
+        } else for (const [n, l] of t.n) if (l.fast) { const m = mid(n); fast.moveTo(c[0], c[1]); fast.lineTo(m[0], m[1]); }
+      }
+      // one-way arrows: one in the middle of each one-way link
+      for (const l of game.links) {
+        if (!l.ow) continue;
+        const [p, q] = l.ow === 1 ? [l.a, l.b] : [l.b, l.a];
+        const a = P(p[0], p[1]), b = P(q[0], q[1]), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        arrows.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / len, (b[1] - a[1]) / len]);
+      }
+      st.road = { path, rails, fast: anyFast ? fast : null, arrows };
+      return st.road;
+    }
+
+    function drawDriveways(game) {
+      ctx.lineCap = 'round'; ctx.strokeStyle = C.road; ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (const h of game.houses) { const d = doorTile(h, false), a = P(h.x, h.y), b = P(d[0], d[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+      for (const w of game.works) {
+        const d = doorTile(w, true), b = P(d[0], d[1]), dir = w.door;
+        ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - dir[0] * T * .8, b[1] - dir[1] * T * .8);
+      }
+      ctx.stroke();
+    }
+
+    function drawRoadLayer(game, now) {
+      const r = buildRoads(game);
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      // tunnel stubs (edge pass folded in below)
+      ctx.strokeStyle = C.roadEdge; ctx.lineWidth = RW + 3; ctx.stroke(r.path);
+      drawDriveways(game);
+      ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke(r.path);
+      ctx.setLineDash([6, 8]); ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.stroke(r.path); ctx.setLineDash([]);
+      // fast lanes: a lighter road with a warm dashed centre line
+      if (r.fast) {
+        ctx.strokeStyle = C.fast; ctx.lineWidth = RW - 3; ctx.stroke(r.fast);
+        ctx.setLineDash([5, 6]); ctx.strokeStyle = 'rgba(255,184,77,.38)'; ctx.lineWidth = 1.3; ctx.stroke(r.fast); ctx.setLineDash([]);
+      }
+      // one-way arrows
+      if (r.arrows.length) {
+        ctx.strokeStyle = 'rgba(232,235,247,.5)'; ctx.lineWidth = 1.8; ctx.beginPath();
+        for (const [x, y, ux, uy] of r.arrows) {
+          const nx = -uy, ny = ux;
+          ctx.moveTo(x - ux * 2.5 + nx * 4, y - uy * 2.5 + ny * 4); ctx.lineTo(x + ux * 2.5, y + uy * 2.5); ctx.lineTo(x - ux * 2.5 - nx * 4, y - uy * 2.5 - ny * 4);
+        }
+        ctx.stroke();
+      }
+      // bridge rails (over water only)
+      ctx.strokeStyle = C.rail; ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath();
+      const m = game.map;
+      for (const l of r.rails) {
+        let a = P(l.a[0], l.a[1]), b = P(l.b[0], l.b[1]);
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if (tcell(m, l.a[0], l.a[1]) !== '~') a = mid;
+        if (tcell(m, l.b[0], l.b[1]) !== '~') b = mid;
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1) continue;
+        const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len, o = RW / 2 + 3;
+        for (const s of [-1, 1]) { ctx.moveTo(a[0] + nx * o * s, a[1] + ny * o * s); ctx.lineTo(b[0] + nx * o * s, b[1] + ny * o * s); }
+      }
+      ctx.stroke(); ctx.lineCap = 'round';
+      // tunnels
+      for (const t of game.tunnels) {
+        const a = P(t.a[0], t.a[1]), b = P(t.b[0], t.b[1]);
+        ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        for (const [p, q] of [[a, b], [b, a]]) {
+          const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
+          const bx = p[0] + ux * T * .55, by = p[1] + uy * T * .55;
+          for (const [col, w] of [[C.roadEdge, RW + 3], [C.road, RW]]) {
+            const g = ctx.createLinearGradient(p[0], p[1], bx + ux * T * .5, by + uy * T * .5);
+            g.addColorStop(0, col); g.addColorStop(.52, col); g.addColorStop(1, 'rgba(35,42,62,0)');
+            ctx.strokeStyle = g; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(bx + ux * T * .5, by + uy * T * .5); ctx.stroke();
+          }
+          ctx.fillStyle = '#05070d'; ctx.beginPath();
+          ctx.arc(bx, by, RW * .85, Math.atan2(uy, ux) - Math.PI / 2, Math.atan2(uy, ux) + Math.PI / 2); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(bx, by, RW * .85, Math.atan2(uy, ux) - Math.PI / 2, Math.atan2(uy, ux) + Math.PI / 2); ctx.stroke();
+        }
+      }
+      // roundabouts
+      for (const rb of game.roundabouts) {
+        const [rx, ry] = P(rb.x, rb.y);
+        ctx.beginPath(); ctx.arc(rx, ry, T * 1.05, 0, TAU); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = RW + 3; ctx.stroke();
+        ctx.strokeStyle = C.road; ctx.lineWidth = RW; ctx.stroke();
+        ctx.beginPath(); ctx.arc(rx, ry, T * .62, 0, TAU); ctx.fillStyle = C.park; ctx.fill(); ctx.strokeStyle = C.roadEdge; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      // smart lights: a lamp on each road arm, green for the road line that has the light (line = direction % 4)
+      const LD = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+      for (const l of game.lights) {
+        const [lx, ly] = P(l.x, l.y), arms = new Set();
+        for (const k of game.links) {
+          const o = k.a[0] === l.x && k.a[1] === l.y ? k.b : k.b[0] === l.x && k.b[1] === l.y ? k.a : null;
+          if (o) arms.add(LD.findIndex(d => d[0] === Math.sign(o[0] - l.x) && d[1] === Math.sign(o[1] - l.y)));
+        }
+        for (const i of arms) {
+          if (i < 0) continue;
+          const ux = LD[i][0] / Math.hypot(...LD[i]), uy = LD[i][1] / Math.hypot(...LD[i]);
+          // on the arm, on the right-hand side of cars coming in from it
+          const ox = lx + ux * T * .5 + uy * (RW / 2 + 2), oy = ly + uy * T * .5 - ux * (RW / 2 + 2);
+          const go = l.phase === i % 4, c = go ? C.go : C.tail;
+          ctx.globalAlpha = .55; ctx.drawImage(go ? sprites.head : sprites.tail, ox - 5, oy - 5, 10, 10); ctx.globalAlpha = 1;
+          ctx.fillStyle = c; ctx.beginPath(); ctx.arc(ox, oy, 2.1, 0, TAU); ctx.fill();
+        }
+      }
+      // priority signs: a band along the main road, a give-way line on each side
+      // road (across its lane in), and a small diamond sign in the middle
+      for (const sg of game.signs || []) {
+        const [sx, sy] = P(sg.x, sg.y), arms = [];
+        for (const k of game.links) {
+          const o = k.a[0] === sg.x && k.a[1] === sg.y ? k.b : k.b[0] === sg.x && k.b[1] === sg.y ? k.a : null;
+          if (o) arms.push(LD.findIndex(d => d[0] === Math.sign(o[0] - sg.x) && d[1] === Math.sign(o[1] - sg.y)));
+        }
+        ctx.lineCap = 'butt';
+        for (const i of arms) {
+          if (i < 0) continue;
+          const len = Math.hypot(...LD[i]), ux = LD[i][0] / len, uy = LD[i][1] / len;
+          if (i % 4 === sg.line) {
+            ctx.strokeStyle = 'rgba(255,207,90,.32)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + ux * T * .5, sy + uy * T * .5); ctx.stroke();
+          } else {
+            // the lane coming in is on the right of cars heading to the centre
+            const bx = sx + ux * T * .42, by = sy + uy * T * .42, nx = uy, ny = -ux;
+            ctx.strokeStyle = 'rgba(232,235,247,.55)'; ctx.lineWidth = 2; ctx.setLineDash([2.5, 2]);
+            ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + nx * (RW / 2 - 1), by + ny * (RW / 2 - 1)); ctx.stroke(); ctx.setLineDash([]);
+          }
+        }
+        ctx.lineCap = 'round';
+        ctx.fillStyle = C.sign; ctx.strokeStyle = C.road; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(sx, sy - 4.5); ctx.lineTo(sx + 4.5, sy); ctx.lineTo(sx, sy + 4.5); ctx.lineTo(sx - 4.5, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    }
+
+    // ---------- highways ----------
+    function highwayPoly(h) {
+      const a = P(h.a[0], h.a[1]), b = P(h.b[0], h.b[1]);
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = -uy, ny = ux;
+      const taper = Math.min(T * 2, L / 2), pts = [[0, RW / 2], [taper, T / 2], [L - taper, T / 2], [L, RW / 2]];
+      const left = pts.map(([s, w]) => [a[0] + ux * s + nx * w, a[1] + uy * s + ny * w]);
+      const right = pts.map(([s, w]) => [a[0] + ux * s - nx * w, a[1] + uy * s - ny * w]).reverse();
+      return { a, b, left, right, ux, uy, nx, ny, L, taper };
+    }
+    function polyPath(p, dx = 0, dy = 0) {
+      ctx.beginPath(); const all = [...p.left, ...p.right];
+      ctx.moveTo(all[0][0] + dx, all[0][1] + dy); for (let i = 1; i < all.length; i++) ctx.lineTo(all[i][0] + dx, all[i][1] + dy); ctx.closePath();
+    }
+    // See-through deck (2026-11-24): half opacity, nearly clear within a few
+    // tiles of the cursor, so roads and buildings underneath stay readable.
+    function drawHighways(game, mw) {
+      for (const h of game.highways) {
+        const p = highwayPoly(h);
+        let near = 0;
+        if (mw) {
+          const rx = mw[0] - p.a[0], ry = mw[1] - p.a[1], s = Math.max(0, Math.min(p.L, rx * p.ux + ry * p.uy));
+          const d = Math.hypot(rx - p.ux * s, ry - p.uy * s) / T;
+          near = Math.max(0, Math.min(1, (3 - d) / 1.5));
+        }
+        const deck = .5 - .38 * near;
+        // drop shadow: a soft edge from a wide faint stroke instead of a blur,
+        // which over a long deck was a big blur pass every frame (P-12)
+        ctx.save(); ctx.globalAlpha = deck * .8; ctx.lineJoin = 'round';
+        const px = 1 / (dpr * (st.zoom || 1)); // the old shadow was in screen pixels
+        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.lineWidth = 12 * px;
+        polyPath(p, 5 * px, 7 * px); ctx.fill(); ctx.stroke(); ctx.restore();
+        ctx.globalAlpha = deck; ctx.fillStyle = C.hwy; polyPath(p); ctx.fill();
+        ctx.globalAlpha = 1 - .45 * near;
+        ctx.strokeStyle = C.rail; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+        ctx.beginPath(); for (const side of [p.left, p.right]) { ctx.moveTo(side[0][0], side[0][1]); for (const q of side) ctx.lineTo(q[0], q[1]); } ctx.stroke();
+        ctx.setLineDash([7, 9]); ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1.4; ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.moveTo(p.a[0] + p.ux * p.taper, p.a[1] + p.uy * p.taper); ctx.lineTo(p.b[0] - p.ux * p.taper, p.b[1] - p.uy * p.taper); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'round';
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // ---------- cars ----------
+    function drawCar(x, y, dx, dy, brake, col, alpha) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(dy, dx)); if (alpha < 1) ctx.globalAlpha = alpha;
+      if (!brake) { ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(4, -2.4); ctx.lineTo(24, -6.5); ctx.lineTo(24, 6.5); ctx.lineTo(4, 2.4); ctx.fill(); }
+      ctx.fillStyle = C.body; ctx.beginPath(); ctx.roundRect(-5, -3, 10, 6, 2); ctx.fill();
+      ctx.fillStyle = col + 'b0'; ctx.fill();
+      const g = ctx.globalAlpha;
+      ctx.globalAlpha = g * .8; for (const s of [-1.8, 1.8]) ctx.drawImage(sprites.head, 4.4 - 5, s - 5, 10, 10);
+      const tr = brake ? 15 : 9; ctx.globalAlpha = g * (brake ? 1 : .75);
+      for (const s of [-1.8, 1.8]) ctx.drawImage(sprites.tail, -4.7 - tr / 2, s - tr / 2, tr, tr);
+      ctx.globalAlpha = g; ctx.fillStyle = C.head;
+      for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(4.4, s, 1.05, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = C.tail;
+      for (const s of [-1.8, 1.8]) { ctx.beginPath(); ctx.arc(-4.7, s, brake ? 1.45 : .9, 0, TAU); ctx.fill(); }
+      ctx.restore();
+    }
+    function carState(game, car, alpha) {
+      const p = st.prev.get(car.id), c = poseOf(game, car);
+      if (!p || alpha >= 1 || Math.abs(p.x - c.x) + Math.abs(p.y - c.y) > 2) return { x: c.x, y: c.y, dx: c.dx, dy: c.dy };
+      let dx = p.dx + (c.dx - p.dx) * alpha, dy = p.dy + (c.dy - p.dy) * alpha; const l = Math.hypot(dx, dy) || 1;
+      return { x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha, dx: dx / l, dy: dy / l };
+    }
+    function drawCars(game, layerSet, alpha, now) {
+      for (const c of game.cars) {
+        if (!layerSet.includes(c.layer)) continue;
+        const s = carState(game, c, alpha), off = c.layer === 'highway' ? (c.ln ? HLANE2 : HLANE) : LANE;
+        const px = s.x * T - s.dy * off, py = s.y * T + s.dx * off;
+        if (c.layer === 'tunnel') { ctx.globalAlpha = .12; ctx.drawImage(sprites.ghost, px - 9, py - 9, 18, 18); ctx.globalAlpha = 1; continue; }
+        const born = st.seen.get('c' + c.id), age = born == null ? 1e9 : now - born;
+        drawCar(px, py, s.dx, s.dy, c.braking, COL[c.colour] || '#aaa', Math.min(1, age / 250));
+      }
+    }
+    function trackCars(game, now) {
+      const cur = new Map();
+      for (const c of game.cars) {
+        cur.set(c.id, c);
+        if (!st.seen.has('c' + c.id)) st.seen.set('c' + c.id, st.ghostInit ? now : -1e9);
+      }
+      for (const [id, c] of st.last) if (!cur.has(id)) { st.seen.delete('c' + id); if (c.layer !== 'tunnel') st.ghosts.push({ ...c, t0: now }); }
+      st.last.clear(); for (const [id, c] of cur) { const p = poseOf(game, c); st.last.set(id, { x: p.x, y: p.y, dx: p.dx, dy: p.dy, colour: c.colour, layer: c.layer, ln: c.ln, braking: false }); }
+      st.ghostInit = true;
+      if (st.ghosts.length > 80) st.ghosts.splice(0, st.ghosts.length - 80);
+    }
+    function drawGhosts(now) {
+      st.ghosts = st.ghosts.filter(g => now - g.t0 < 320);
+      for (const g of st.ghosts) {
+        const off = g.layer === 'highway' ? (g.ln ? HLANE2 : HLANE) : LANE;
+        drawCar(g.x * T - g.dy * off, g.y * T + g.dx * off, g.dx, g.dy, false, COL[g.colour] || '#aaa', 1 - (now - g.t0) / 320);
+      }
+    }
+
+    // ---------- buildings ----------
+    const ease = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+    // ---------- buildings ----------
+    // A glow (shadowBlur) costs a blur pass every time it is drawn, and every
+    // house and workplace has two or three. With 150 buildings that was most of
+    // the frame (P-12, 2026-11-25), so a settled building is drawn once into a
+    // picture at the current zoom and reused; only appearing or pulsing ones are
+    // drawn live. Blur is in screen pixels, so the picture matches exactly.
+    const sprites2 = new Map();
+    let spriteScale = 0;
+    function spriteFor(key, size, pad, paint) {
+      // redrawn when the zoom changes by more than 1%; there are only a dozen
+      // or so of these pictures, so even redrawing them every frame of a zoom is cheap
+      const want = dpr * (st.zoom || 1);
+      if (Math.abs(want / (spriteScale || 1) - 1) > 0.001) { sprites2.clear(); spriteScale = want; }
+      const sc = spriteScale;
+      let sp = sprites2.get(key);
+      if (!sp) {
+        const padW = pad / sc + 2, W = size + padW * 2, px = Math.ceil(W * sc);
+        const cv = document.createElement('canvas'); cv.width = cv.height = px;
+        const g = cv.getContext('2d');
+        g.setTransform(px / W, 0, 0, px / W, px / 2, px / 2);
+        paint(g);
+        sp = { cv, W, px }; sprites2.set(key, sp);
+      }
+      return sp;
+    }
+    // Put a picture 1:1 on whole screen pixels, so its edges stay as crisp as
+    // drawing it live (a half-pixel offset would soften every outline).
+    function blit(sp, cx, cy) {
+      const m = ctx.getTransform(), a = m.a;
+      const dx = Math.round(a * cx + m.e - sp.px / 2), dy = Math.round(a * cy + m.f - sp.px / 2);
+      ctx.drawImage(sp.cv, (dx - m.e) / a, (dy - m.f) / a, sp.px / a, sp.px / a);
+    }
+    function paintHouse(g, c, colour, e) {
+      const hs = T * .72 * (.6 + .4 * e);
+      g.fillStyle = C.bg; g.beginPath(); g.roundRect(-hs / 2, -hs / 2, hs, hs, 5); g.fill();
+      g.fillStyle = c + '22'; g.fill();
+      g.shadowColor = c; g.shadowBlur = 10; g.strokeStyle = c; g.lineWidth = 2; g.stroke();
+      g.shadowBlur = 6; glyph(g, MARK[colour], 0, 0, T * .16 * e, c); g.shadowBlur = 0;
+    }
+    function paintWork(g, c, colour, tier, e, pk) {
+      const ws = T * 1.72 * (.6 + .4 * e), gs = T * .3 * (1 + .35 * pk * pk) * e;
+      g.fillStyle = C.bg; g.beginPath(); g.roundRect(-ws / 2, -ws / 2, ws, ws, 9); g.fill();
+      g.fillStyle = c + '1c'; g.fill();
+      g.shadowColor = c; g.shadowBlur = 16; g.strokeStyle = c; g.lineWidth = 2.5; g.stroke(); g.shadowBlur = 0;
+      g.strokeStyle = c + '30'; g.lineWidth = 1; g.beginPath(); g.roundRect(-ws / 2 + 6, -ws / 2 + 6, ws - 12, ws - 12, 5); g.stroke();
+      if (tier === 2) { g.strokeStyle = c + '88'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-ws / 2 - 4, -ws / 2 - 4, ws + 8, ws + 8, 12); g.stroke(); }
+      g.shadowColor = c; g.shadowBlur = 8 + pk * 8; glyph(g, MARK[colour], 0, 0, gs, c); g.shadowBlur = 0;
+    }
+    function drawHouses(game, now) {
+      for (const h of game.houses) {
+        const key = 'h' + h.id; if (!st.seen.has(key)) st.seen.set(key, now);
+        const e = ease((now - st.seen.get(key)) / 500), [cx, cy] = P(h.x, h.y), c = COL[h.colour] || '#ccc';
+        if (e >= 1) {
+          const sp = spriteFor('h' + h.colour, T * .72, 24, (g) => paintHouse(g, c, h.colour, 1));
+          blit(sp, cx, cy);
+          continue;
+        }
+        ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintHouse(ctx, c, h.colour, e); ctx.restore();
+        appearRing(cx, cy, T * .72, c, e);
+      }
+    }
+    function appearRing(cx, cy, size, c, e) {
+      ctx.save(); ctx.globalAlpha = (1 - e) * .8; ctx.strokeStyle = c; ctx.lineWidth = 1.6;
+      const s = size * (.8 + e * .9); ctx.beginPath(); ctx.roundRect(cx - s / 2, cy - s / 2, s, s, s * .25); ctx.stroke(); ctx.restore();
+    }
+    function drawWorks(game, now) {
+      for (const w of game.works) {
+        const key = 'w' + w.id; if (!st.seen.has(key)) st.seen.set(key, now);
+        const e = ease((now - st.seen.get(key)) / 500), cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc';
+        const pl = st.pulses.get(w.id), pk = pl == null ? 0 : Math.max(0, 1 - (now - pl) / 350);
+        if (e >= 1 && pk === 0) {
+          const sp = spriteFor('w' + w.colour + (w.tier || 1), T * 1.72 + 8, 36, (g) => paintWork(g, c, w.colour, w.tier, 1, 0));
+          blit(sp, cx, cy);
+          continue;
+        }
+        ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); paintWork(ctx, c, w.colour, w.tier, e, pk); ctx.restore();
+        if (e < 1) appearRing(cx, cy, T * 1.72, c, e);
+      }
+    }
+    function drawRingsAndLabels(game, now, zoom) {
+      const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
+      ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const k = Math.max(1, .8 / zoom);
+      for (const w of game.works) {
+        const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
+        const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
+        ctx.save(); ctx.globalAlpha = e;
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 3;
+        const isNew = st.newWorks.has(w.id) && !(w.trips > 0);
+        if (isNew) ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
+        // Waiting trips: one dot per trip on the ring track, clockwise from the
+        // top, up to 9 (the grace). Only when all 9 are lit does the ring fill.
+        const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
+        if (dots) {
+          ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+          ctx.beginPath(); // one path, so one glow pass for all the dots
+          for (let i = 0; i < dots; i++) {
+            const a = -Math.PI / 2 + (i + .5) * TAU / DOTS, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+            ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, TAU);
+          }
+          ctx.fill();
+          ctx.restore();
+        }
+        if (w.ring > 0) {
+          const bad = w.ring > .75; ctx.save(); if (bad) ctx.globalAlpha = e * pulse;
+          ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+          ctx.shadowColor = bad ? C.danger : c; ctx.shadowBlur = bad ? 14 : 6; ctx.stroke(); ctx.restore();
+        }
+        const label = isNew ? 'new' : String(w.trips), ly = cy - R - 11 * k;
+        ctx.save(); ctx.translate(cx, ly); ctx.scale(k, k);
+        const lw = ctx.measureText(label).width + 14;
+        ctx.fillStyle = 'rgba(12,16,32,.85)'; ctx.beginPath(); ctx.roundRect(-lw / 2, -9, lw, 18, 9); ctx.fill();
+        ctx.strokeStyle = c + '66'; ctx.lineWidth = 1; if (isNew) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = isNew ? c : C.text; ctx.fillText(label, 0, .5);
+        ctx.restore(); ctx.restore();
+      }
+    }
+
+    // ---------- preview and tutorial ----------
+    function drawPreview(pv) {
+      if (!pv) return;
+      if (pv.box) {
+        const [x0, y0, x1, y1] = pv.box, x = x0 * T + 2, y = y0 * T + 2, w = (x1 - x0 + 1) * T - 4, h = (y1 - y0 + 1) * T - 4;
+        ctx.save(); ctx.fillStyle = 'rgba(255,90,78,.10)'; ctx.strokeStyle = 'rgba(255,90,78,.85)'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
+        ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke(); ctx.restore();
+        return;
+      }
+      const col = pv.ok ? '255,241,193' : '138,146,178';
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (pv.line) {
+        const a = P(pv.line[0][0], pv.line[0][1]), b = P(pv.line[1][0], pv.line[1][1]);
+        ctx.strokeStyle = `rgba(${col},.22)`; ctx.lineWidth = pv.tool === 'highway' ? T : RW;
+        if (pv.tool === 'tunnel') ctx.setLineDash([4, 6]);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+      }
+      for (const [x, y] of pv.cells) {
+        ctx.fillStyle = `rgba(${col},${pv.ok ? .24 : .12})`; ctx.strokeStyle = `rgba(${col},${pv.ok ? .85 : .5})`; ctx.lineWidth = 1.5; ctx.setLineDash(pv.ok ? [] : [3, 3]);
+        ctx.beginPath(); ctx.roundRect(x * T + 3, y * T + 3, T - 6, T - 6, 8); ctx.fill(); ctx.stroke();
+        ctx.setLineDash([]);
+        if (pv.tool === 'erase') { ctx.beginPath(); const [cx, cy] = P(x, y); ctx.moveTo(cx - 5, cy - 5); ctx.lineTo(cx + 5, cy + 5); ctx.moveTo(cx + 5, cy - 5); ctx.lineTo(cx - 5, cy + 5); ctx.stroke(); }
+        if (pv.tool === 'roundabout') { const [cx, cy] = P(x, y); ctx.beginPath(); ctx.arc(cx, cy, T * 1.05, 0, TAU); ctx.stroke(); }
+      }
+      ctx.restore();
+    }
+    function drawTutorial(tu, now) {
+      if (!tu) return;
+      const a = P(tu.from[0], tu.from[1]), b = P(tu.to[0], tu.to[1]);
+      // route made of straight and 45-degree steps
+      const pts = [a]; let x = tu.from[0], y = tu.from[1], guard = 0;
+      while ((x !== tu.to[0] || y !== tu.to[1]) && guard++ < 100) {
+        const dx = tu.to[0] - x, dy = tu.to[1] - y, ax = Math.abs(dx), ay = Math.abs(dy);
+        let sx = Math.sign(dx), sy = Math.sign(dy);
+        if (ax >= 2 * ay) sy = 0; else if (ay >= 2 * ax) sx = 0;
+        x += sx; y += sy; pts.push(P(x, y));
+      }
+      let len = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); len += l; }
+      const period = 3200, ph = (now % period) / period, move = Math.min(1, Math.max(0, (ph - .15) / .6)), press = ph < .15 ? ph / .15 : ph < .75 ? 1 : 1 - (ph - .75) / .25;
+      let d = move * len, hx = pts[0][0], hy = pts[0][1];
+      for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const t = seg[i] ? Math.min(1, d / seg[i]) : 0; hx = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t; hy = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t; break; } d -= seg[i]; }
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,241,193,.28)'; ctx.lineWidth = RW; ctx.beginPath();
+      let dd = move * len; ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 0; i < seg.length && dd > 0; i++) { const t = Math.min(1, dd / seg[i]); ctx.lineTo(pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t); dd -= seg[i]; }
+      ctx.stroke();
+      ctx.globalAlpha = Math.min(1, press * 1.4) * .95;
+      ctx.translate(hx, hy);
+      ctx.fillStyle = 'rgba(255,241,193,.22)'; ctx.strokeStyle = '#fff1c1'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 11 - press * 2, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,241,193,.9)'; ctx.beginPath(); ctx.roundRect(-3.5, 2, 7, 22, 3.5); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(-8, 15, 17, 14, 6); ctx.fill();
+      ctx.restore();
+    }
+
+    // ---------- insight: jams, workplace focus, loss spot ----------
+    // Lanes where cars lose time glow amber, then red (notes/art.md, Insight).
+    function drawJams(jams, layer) {
+      if (!jams || !jams.length) return;
+      ctx.save(); ctx.lineCap = 'round';
+      for (const { e, level } of jams) {
+        if ((e.layer === 'highway') !== (layer === 'highway')) continue;
+        const off = e.layer === 'highway' ? HLANE : RW * .24, trim = Math.min(.25, e.len * .2);
+        const ax = (e.fx + .5 + e.dx * trim) * T - e.dy * off, ay = (e.fy + .5 + e.dy * trim) * T + e.dx * off;
+        const bx = (e.fx + .5 + e.dx * (e.len - trim)) * T - e.dy * off, by = (e.fy + .5 + e.dy * (e.len - trim)) * T + e.dx * off;
+        const g = Math.round(184 - 94 * level), b = Math.round(77 + level);
+        ctx.strokeStyle = `rgba(255,${g},${b},${(.28 + .42 * level).toFixed(2)})`;
+        ctx.lineWidth = RW * (.42 + .12 * level);
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Pointing at a workplace: a line to each of its houses, coloured by how its last trip went.
+    function drawFocus(fo, now) {
+      if (!fo) return;
+      const wx = (fo.x + 1) * T, wy = (fo.y + 1) * T, c = COL[fo.colour] || '#ccc';
+      ctx.save(); ctx.lineCap = 'round';
+      for (const h of fo.houses) {
+        const hx = (h.x + .5) * T, hy = (h.y + .5) * T;
+        const col = !h.ok ? C.muted : h.ratio == null ? C.text : h.ratio < 1.6 ? C.go : h.ratio < 2.6 ? C.warm : C.danger;
+        if (h.other) continue; // served by another workplace of this colour: no line
+        ctx.strokeStyle = col; ctx.globalAlpha = h.ok ? .55 : .35; ctx.lineWidth = 1.5;
+        ctx.setLineDash(h.ok ? [] : h.road ? [10, 5, 2, 5] : [4, 6]); // dash-dot: on roads that don't join; dashed: no road
+        ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(hx, hy); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = .9; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(hx, hy, T * .55, 0, TAU); ctx.stroke();
+        if (!h.road) { ctx.beginPath(); ctx.moveTo(hx - 4, hy - 4); ctx.lineTo(hx + 4, hy + 4); ctx.moveTo(hx + 4, hy - 4); ctx.lineTo(hx - 4, hy + 4); ctx.stroke(); }
+      }
+      ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
+      ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
+      ctx.restore();
+    }
+    // Where the run was lost: a slow red pulse.
+    function drawSpot(spot, now) {
+      if (!spot) return;
+      const x = (spot[0] + .5) * T, y = (spot[1] + .5) * T, k = (now % 1400) / 1400;
+      ctx.save(); ctx.strokeStyle = C.danger; ctx.shadowColor = C.danger; ctx.shadowBlur = 12;
+      ctx.globalAlpha = 1 - k; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, T * (.6 + 1.2 * k), 0, TAU); ctx.stroke();
+      ctx.globalAlpha = .9; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, T * .7, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+
+    // ---------- frame ----------
+    function draw(f) {
+      const { game, cam, now, alpha } = f;
+      const z = cam.zoom; st.zoom = z;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, vw, vh);
+      if (!game) return;
+      ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (vw / 2 - cam.x * z), dpr * (vh / 2 - cam.y * z));
+      const [wx0, wy0] = cam.toWorld(0, 0), [wx1, wy1] = cam.toWorld(vw, vh);
+      const x0 = Math.floor(wx0 / T) - 1, y0 = Math.floor(wy0 / T) - 1, x1 = Math.ceil(wx1 / T) + 1, y1 = Math.ceil(wy1 / T) + 1;
+      trackCars(game, now);
+      drawTerrain(game, x0, y0, x1, y1, z, now);
+      drawBuildGrid(game, x0, y0, x1, y1, f, now);
+      drawRoadLayer(game, now);
+      drawJams(f.jams, 'surface');
+      drawFocus(f.focus, now);
+      drawCars(game, ['surface', 'tunnel'], alpha, now);
+      drawGhosts(now);
+      drawHouses(game, now); drawWorks(game, now);
+      drawHighways(game, f.mouse && !f.over ? cam.toWorld(f.mouse[0], f.mouse[1]) : null);
+      drawJams(f.jams, 'highway');
+      drawCars(game, ['highway'], alpha, now);
+      drawRingsAndLabels(game, now, z);
+      drawSpot(f.spot, now);
+      drawPreview(f.preview);
+      drawTutorial(f.tutorial, now);
+      // vignette
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * .35, vw / 2, vh / 2, Math.max(vw, vh) * .75);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
+      if (f.dim) { ctx.fillStyle = `rgba(6,8,16,${f.dim})`; ctx.fillRect(0, 0, vw, vh); }
+    }
+
+    return { resize, reset, snapshot, pulse, markNew, draw };
+  }
+  return { createRenderer };
+})();
+
+// ---- src/input/input.js ----
+const $m11 = (() => {
+  // Pointer input: drawing, erasing, tool previews, camera pan and zoom, undo history.
+  // hooks: gesture(), active() -> bool, build(kind), tip(text|null, sx, sy), changed()
+  const { doorTile } = $m4;
+
+  const key = t => t[0] + ',' + t[1];
+  const sign = Math.sign;
+
+  function snapStep(dx, dy) {
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    let sx = sign(dx), sy = sign(dy);
+    if (ax >= 2 * ay) sy = 0; else if (ay >= 2 * ax) sx = 0;
+    return [sx, sy];
+  }
+
+  function createInput({ canvas, cam, sim, getGame, hooks }) {
+    const S = {
+      tool: 'road', ptrs: new Map(), stroke: null, pan: null, gesture: null, preview: null,
+      space: false, spaceUsed: false, history: [], mouse: [0, 0], hasMouse: false, tipTimer: 0,
+    };
+
+    const inMap = (g, t) => t[0] >= 0 && t[1] >= 0 && t[0] < g.map.w && t[1] < g.map.h;
+    function hasRoad(g, t) {
+      for (const l of g.links) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
+      for (const l of g.tunnels) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
+      for (const l of g.highways) if ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])) return true;
+      return false;
+    }
+    function eraseTarget(g, t) {
+      if (hasRoad(g, t)) return t;
+      for (const l of g.lights) if (l.x === t[0] && l.y === t[1]) return t;
+      for (const l of g.signs || []) if (l.x === t[0] && l.y === t[1]) return t;
+      for (const r of g.roundabouts) if (Math.abs(r.x - t[0]) <= 1 && Math.abs(r.y - t[1]) <= 1) return [r.x, r.y];
+      return null;
+    }
+    function buildingOn(g, t) {
+      for (const h of g.houses) if (h.x === t[0] && h.y === t[1]) return h;
+      for (const w of g.works) if (t[0] >= w.x && t[0] < w.x + 2 && t[1] >= w.y && t[1] < w.y + 2) return w;
+      return null;
+    }
+    const buildingAt = (g, t) => !!buildingOn(g, t);
+    // A road stroke that starts on a house or workplace starts at its door, the
+    // tile its driveway joins (no road can be laid on the building itself).
+    function roadStart(g, t) {
+      const b = buildingOn(g, t);
+      return b ? doorTile(b) : t;
+    }
+    function roadCheck(g, t) {
+      if (!inMap(g, t)) return { ok: false, reason: 'Out of bounds' };
+      const c = g.map.terrain[t[1]][t[0]];
+      if (c !== '.' && c !== 'p') return { ok: false, reason: "Can't build here" };
+      if (buildingAt(g, t)) return { ok: false, reason: 'Building in the way' };
+      if (!hasRoad(g, t) && g.inventory.road <= 0) return { ok: false, reason: 'No road left' };
+      return { ok: true };
+    }
+
+    function showTip(text, sx, sy, ms = 1600) {
+      hooks.tip(text, sx, sy); clearTimeout(S.tipTimer);
+      if (text && ms) S.tipTimer = setTimeout(() => hooks.tip(null), ms);
+    }
+    function localPos(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+    // ----- line tools (bridge, tunnel, highway) -----
+    function snapEnd(g, a, t) {
+      const dx = t[0] - a[0], dy = t[1] - a[1];
+      if (!dx && !dy) return a;
+      if (S.tool === 'highway') return inMap(g, t) ? t : a; // highways run at any angle
+      const [sx, sy] = snapStep(dx, dy), n = Math.max(Math.abs(dx), Math.abs(dy));
+      let b = [a[0] + sx * n, a[1] + sy * n];
+      while (!inMap(g, b) && n > 0) { b = [b[0] - sx, b[1] - sy]; }
+      return b;
+    }
+    function lineAction(tool, a, b) {
+      const dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]), n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+      if (tool === 'bridge') { const path = []; for (let i = 0; i <= n; i++) path.push([a[0] + dx * i, a[1] + dy * i]); return { type: 'bridge', path }; }
+      return { type: tool, a, b };
+    }
+
+    function setPreview(g, t, sx, sy) {
+      if (!g || !t || !inMap(g, t)) { S.preview = null; return; }
+      const tool = S.tool, st = S.stroke;
+      if (st && st.kind === 'line') {
+        const b = snapEnd(g, st.a, t); st.b = b;
+        if (b[0] === st.a[0] && b[1] === st.a[1]) { S.preview = { tool, cells: [st.a], ok: true }; return; }
+        const act = lineAction(tool, st.a, b), res = sim.canAct(g, act);
+        const cells = tool === 'bridge' ? act.path : [st.a, b];
+        S.preview = { tool, cells, line: [st.a, b], ok: res.ok }; st.res = res;
+        showTip(res.ok ? null : res.reason, sx, sy, 0);
+        return;
+      }
+      if (tool === 'road') {
+        // hovering a building shows its door, where a stroke started there begins
+        const c = st ? t : roadStart(g, t), res = roadCheck(g, c); S.preview = { tool, cells: [c], ok: res.ok };
+        if (!st) showTip(res.ok ? null : res.reason, sx, sy, 0);
+      } else if (tool === 'erase') {
+        S.preview = { tool, cells: [t], ok: true }; showTip(null);
+      } else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') {
+        const res = sim.canAct(g, { type: tool, tile: t }); S.preview = { tool, cells: [t], ok: res.ok };
+        showTip(res.ok ? null : res.reason, sx, sy, 0);
+      } else if (PAINT[tool]) {
+        const ok = g.links.some(l => l.kind === 'road' && ((l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1])));
+        S.preview = { tool, cells: [t], ok };
+        if (!st) showTip(ok ? null : 'Drag along a road', sx, sy, 0);
+      } else { S.preview = { tool, cells: [t], ok: true }; showTip(null); }
+    }
+
+    // ----- road stroke -----
+    // The road follows the cursor tile by tile: whenever the cursor is a quarter
+    // tile into a neighbour, step there (straight when one axis clearly leads,
+    // else diagonal). No direction locking, so curves and corners draw freely.
+    function tryLink(g, st, next, sx, sy) {
+      const fk = key(st.last) + '>' + key(next);
+      if (st.failKey === fk) return false;
+      const newA = !hasRoad(g, st.last), newB = !hasRoad(g, next);
+      const res = sim.act(g, { type: 'road', from: st.last, to: next });
+      if (!res.ok && res.reason !== 'Already a road') { st.failKey = fk; st.failReason = res.reason; return false; }
+      st.failKey = null;
+      if (newA && !st.tiles.some(q => key(q) === key(st.last))) st.tiles.push(st.last);
+      if (newB && !st.tiles.some(q => key(q) === key(next))) st.tiles.push(next);
+      st.last = next; st.did = true;
+      if (res.ok) { hooks.build('tick'); hooks.changed(); }
+      return true;
+    }
+    const RING = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+    // Snap (2026-11-24): while the mouse keeps heading within SNAP_DEG of straight
+    // or 45 degrees, the road locks onto that line and is laid along it, however
+    // the hand wobbles. Straying LOCK_OFF tiles off the line, or going back,
+    // drops the lock and the road follows the cursor freely again.
+    const SNAP_DEG = 15, HEAD_LEN = 1.2, LOCK_OFF = 1.0;
+    function nearestDir(vx, vy) {
+      const a = Math.atan2(vy, vx), k = Math.round(a / (Math.PI / 4));
+      return { d: [Math.round(Math.cos(k * Math.PI / 4)), Math.round(Math.sin(k * Math.PI / 4))], err: Math.abs(a - k * Math.PI / 4) * 180 / Math.PI };
+    }
+    function lockedAdvance(g, st, cx, cy, sx, sy) {
+      const L = st.lock, len = Math.hypot(L.d[0], L.d[1]), ux = L.d[0] / len, uy = L.d[1] / len;
+      const rx = cx - (L.o[0] + .5), ry = cy - (L.o[1] + .5);
+      const along = rx * ux + ry * uy, perp = Math.abs(rx * uy - ry * ux);
+      const at = (st.last[0] - L.o[0]) * ux + (st.last[1] - L.o[1]) * uy;
+      // let go when well off the line, going back, or clearly turning away (heading > 25 degrees off)
+      const tr = st.trail, hx = cx - tr[0][0], hy = cy - tr[0][1], hl = Math.hypot(hx, hy);
+      const turning = hl >= HEAD_LEN * 0.8 && perp > 0.3 && (hx * ux + hy * uy) / hl < Math.cos(25 * Math.PI / 180);
+      if (perp > LOCK_OFF || along < at - 0.75 * len || turning) { st.lock = null; st.trail = [[cx, cy]]; return false; }
+      let guard = 0;
+      while (guard++ < 80 && perp <= 0.6 && along - ((st.last[0] - L.o[0]) * ux + (st.last[1] - L.o[1]) * uy) >= 0.75 * len) {
+        if (!tryLink(g, st, [st.last[0] + L.d[0], st.last[1] + L.d[1]], sx, sy)) { showTip(st.failReason, sx, sy); st.lock = null; st.trail = [[cx, cy]]; return true; }
+      }
+      showTip(null);
+      return true;
+    }
+    function roadAdvance(g, t, sx, sy) {
+      const st = S.stroke;
+      // still over the building the stroke started on: wait until the cursor
+      // leaves it, so the road heads from the door to where the cursor goes next
+      if (st.from && !st.did && buildingOn(g, t) === st.from) { st.trail = null; return; }
+      const [wx, wy] = cam.toWorld(sx, sy);
+      const cx = wx / 32, cy = wy / 32;                       // cursor in tile units
+      const tr = st.trail || (st.trail = []);
+      tr.push([cx, cy]);
+      while (tr.length > 2 && Math.hypot(cx - tr[1][0], cy - tr[1][1]) >= HEAD_LEN) tr.shift();
+      if (!st.lock) {
+        const hx = cx - tr[0][0], hy = cy - tr[0][1];
+        if (Math.hypot(hx, hy) >= HEAD_LEN) {
+          const n = nearestDir(hx, hy);
+          // only when the cursor is also roughly along that line from the road end
+          const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
+          if (n.err <= SNAP_DEG && vx * n.d[0] + vy * n.d[1] > 0) st.lock = { d: n.d, o: st.last.slice() };
+        }
+      }
+      if (st.lock && lockedAdvance(g, st, cx, cy, sx, sy)) return;
+      // the first tile waits until the heading is known, so a stroke starts on its line
+      if (!st.did && Math.hypot(cx - (st.last[0] + .5), cy - (st.last[1] + .5)) < HEAD_LEN) return;
+      let guard = 0;
+      while (guard++ < 80) {
+        const vx = cx - (st.last[0] + .5), vy = cy - (st.last[1] + .5);
+        // step once the cursor is about a tile away, toward the nearest of the
+        // 8 directions (smoother curves than stepping into whichever tile the
+        // cursor enters first, which made staircases)
+        if (Math.hypot(vx, vy) < 0.95) break;
+        // Try the step toward the cursor, then the two neighbouring directions
+        // (closest to the cursor first). This steps around tight gaps and
+        // blocked tiles instead of stopping the stroke.
+        const [dx, dy] = nearestDir(vx, vy).d;
+        const i0 = RING.findIndex(d => d[0] === dx && d[1] === dy);
+        const cands = [RING[i0], RING[(i0 + 1) % 8], RING[(i0 + 7) % 8]]
+          .map(d => ({ d, score: (d[0] * vx + d[1] * vy) / Math.hypot(d[0], d[1]) }))
+          .sort((a, b) => b.score - a.score);
+        cands.unshift(cands.splice(cands.findIndex(c => c.d === RING[i0]), 1)[0]);
+        let moved = false;
+        for (const { d, score } of cands) {
+          if (score <= 0) continue;
+          if (tryLink(g, st, [st.last[0] + d[0], st.last[1] + d[1]], sx, sy)) { moved = true; break; }
+        }
+        if (moved) { showTip(null); continue; }
+        showTip(st.failReason, sx, sy);
+        break;
+      }
+    }
+    function eraseAlong(g, t) {
+      const st = S.stroke; let [x, y] = st.last; const tx = t[0], ty = t[1];
+      const n = Math.max(Math.abs(tx - x), Math.abs(ty - y)), x0 = x, y0 = y;
+      for (let i = (st.first ? 0 : 1); i <= n; i++) {
+        const p = n ? [Math.round(x0 + (tx - x0) * i / n), Math.round(y0 + (ty - y0) * i / n)] : [x0, y0];
+        const tgt = eraseTarget(g, p);
+        if (tgt) { const res = sim.act(g, { type: 'erase', tile: tgt }); if (res.ok) { st.did = true; hooks.build('untick'); hooks.changed(); } }
+      }
+      st.first = false; st.last = t;
+    }
+
+    // ----- paint tools (one-way, fast lane): drag along roads -----
+    // The first road dragged over decides: a plain road gets painted (a one-way
+    // the way the drag goes), a painted one gets cleared; the rest of the drag
+    // does the same. Dragging a one-way the other way round turns it.
+    const PAINT = { oneway: true, fast: true };
+    function linkOf(g, p, q) {
+      for (const l of g.links) {
+        if (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) return l;
+        if (l.b[0] === p[0] && l.b[1] === p[1] && l.a[0] === q[0] && l.a[1] === q[1]) return l;
+      }
+      return null;
+    }
+    // state of a link as the paint action that would bring it back
+    function stateOf(l, p, q, what) {
+      if (what === 'fast') return { from: p, to: q, value: l.fast ? 1 : 0 };
+      if (!l.ow) return { from: p, to: q, value: 0 };
+      const fwd = (l.ow === 1) === (l.a[0] === p[0] && l.a[1] === p[1]);
+      return fwd ? { from: p, to: q, value: 1 } : { from: q, to: p, value: 1 };
+    }
+    function paintLink(g, st, p, q, sx, sy) {
+      const l = linkOf(g, p, q);
+      if (!l) return false;
+      const what = S.tool;
+      if (!st.mode) {
+        const on = what === 'fast' ? !!l.fast : !!l.ow && stateOf(l, p, q, what).from === p;
+        st.mode = on ? 'clear' : 'set';
+      }
+      const before = stateOf(l, p, q, what);
+      const res = sim.act(g, { type: 'paint', what, from: p, to: q, value: st.mode === 'set' ? 1 : 0 });
+      if (res.ok) { st.done.push({ what, ...before }); hooks.build(st.mode === 'set' ? 'tick' : 'untick'); hooks.changed(); showTip(null); }
+      else if (!/^(Already|Not) /.test(res.reason)) showTip(res.reason, sx, sy);
+      return true;
+    }
+    function paintStep(g, st, p, q, sx, sy) {
+      if (paintLink(g, st, p, q, sx, sy)) return;
+      // a diagonal hop of the cursor round a corner: go via the corner tile
+      if (p[0] !== q[0] && p[1] !== q[1]) {
+        for (const m of [[q[0], p[1]], [p[0], q[1]]]) {
+          if (linkOf(g, p, m) && linkOf(g, m, q)) { paintLink(g, st, p, m, sx, sy); paintLink(g, st, m, q, sx, sy); return; }
+        }
+      }
+    }
+    function paintAlong(g, t, sx, sy) {
+      const st = S.stroke, [x0, y0] = st.last;
+      const n = Math.max(Math.abs(t[0] - x0), Math.abs(t[1] - y0));
+      if (!n) return;
+      let prev = st.last;
+      for (let i = 1; i <= n; i++) {
+        const p = [Math.round(x0 + (t[0] - x0) * i / n), Math.round(y0 + (t[1] - y0) * i / n)];
+        paintStep(g, st, prev, p, sx, sy);
+        prev = p;
+      }
+      st.last = t;
+    }
+
+    // ----- box clear (erase tool, left drag): everything inside the box goes, all refunded -----
+    function boxOf(st) {
+      return [Math.min(st.a[0], st.b[0]), Math.min(st.a[1], st.b[1]), Math.max(st.a[0], st.b[0]), Math.max(st.a[1], st.b[1])];
+    }
+    function setBoxPreview(g, st) {
+      const [x0, y0, x1, y1] = boxOf(st);
+      S.preview = { tool: 'erase', cells: [], box: [x0, y0, x1, y1], ok: true }; hooks.tip(null);
+    }
+    function clearBox(g, st, sx, sy) {
+      const [x0, y0, x1, y1] = boxOf(st);
+      let n = 0; const r0 = g.inventory.road;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!inMap(g, [x, y])) continue;
+        let tgt = eraseTarget(g, [x, y]), guard = 0;
+        while (tgt && guard++ < 4) {
+          if (!sim.act(g, { type: 'erase', tile: tgt }).ok) break;
+          n++; tgt = eraseTarget(g, [x, y]);
+        }
+      }
+      const back = g.inventory.road - r0;
+      if (n) { hooks.build('untick'); hooks.changed(); showTip(back > 0 ? 'Cleared, +' + back + ' road back' : 'Cleared', sx, sy); }
+    }
+
+    // ----- pointer events -----
+    function onDown(e) {
+      hooks.gesture();
+      const [sx, sy] = localPos(e); S.mouse = [sx, sy]; S.hasMouse = true;
+      if (e.pointerType === 'touch') {
+        S.ptrs.set(e.pointerId, [sx, sy]);
+        if (S.ptrs.size >= 2) { S.stroke = null; beginGesture(); canvas.setPointerCapture(e.pointerId); return; }
+      }
+      if (!hooks.active()) return;
+      canvas.setPointerCapture(e.pointerId);
+      if (e.button === 1 || (e.button === 0 && S.space)) { S.pan = { x: sx, y: sy }; if (S.space) S.spaceUsed = true; e.preventDefault(); return; }
+      const g = getGame(); if (!g) return;
+      const t = cam.tileAt(sx, sy);
+      // highway: the start was clicked earlier; this click places the end (right click cancels)
+      if (S.stroke && S.stroke.pending) {
+        const st = S.stroke;
+        if (e.button === 2) { S.stroke = null; setPreview(g, t, sx, sy); return; }
+        if (e.button !== 0 && e.pointerType !== 'touch') return;
+        st.pending = false; st.id = e.pointerId;
+        return;
+      }
+      if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
+      if (e.button !== 0 && e.pointerType !== 'touch') return;
+      const tool = S.tool;
+      if (tool === 'road') S.stroke = { kind: 'road', last: roadStart(g, t), from: buildingOn(g, t), tiles: [], did: false, id: e.pointerId };
+      else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
+      else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') S.stroke = { kind: 'click', t, id: e.pointerId };
+      else if (PAINT[tool]) S.stroke = { kind: 'paint', last: t, mode: null, done: [], id: e.pointerId };
+      else S.stroke = { kind: 'line', a: t, b: t, id: e.pointerId };
+      setPreview(g, t, sx, sy);
+    }
+
+    function onMove(e) {
+      const [sx, sy] = localPos(e); S.mouse = [sx, sy]; S.hasMouse = true;
+      if (e.pointerType === 'touch' && S.ptrs.has(e.pointerId)) S.ptrs.set(e.pointerId, [sx, sy]);
+      if (S.gesture && S.ptrs.size >= 2) { updateGesture(); return; }
+      if (S.pan) { cam.pan(sx - S.pan.x, sy - S.pan.y); S.pan.x = sx; S.pan.y = sy; return; }
+      const g = getGame(); if (!g || !hooks.active()) return;
+      const t = cam.tileAt(sx, sy), st = S.stroke;
+      if (st && (st.id === e.pointerId || st.pending)) {
+        if (st.kind === 'road') roadAdvance(g, t, sx, sy);
+        else if (st.kind === 'erase') eraseAlong(g, t);
+        else if (st.kind === 'paint') paintAlong(g, t, sx, sy);
+        else if (st.kind === 'box') { st.b = t; setBoxPreview(g, st); return; }
+        else if (st.kind === 'click' && (t[0] !== st.t[0] || t[1] !== st.t[1])) { st.t = t; }
+        setPreview(g, t, sx, sy);
+      } else if (e.pointerType !== 'touch') setPreview(g, t, sx, sy);
+    }
+
+    function onUp(e) {
+      S.ptrs.delete(e.pointerId);
+      if (S.gesture && S.ptrs.size < 2) { S.gesture = null; }
+      if (S.pan && (e.button === 1 || e.button === 0)) { S.pan = null; }
+      const st = S.stroke; if (!st || st.id !== e.pointerId) return;
+      S.stroke = null;
+      const g = getGame(); if (!g) return;
+      const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
+      if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
+      // A drag into the next tile ends before the stroke has a heading (see
+      // roadAdvance), so nothing was laid yet: lay that one link now.
+      if (st.kind === 'road' && !st.did && Math.max(Math.abs(t[0] - st.last[0]), Math.abs(t[1] - st.last[1])) === 1 && !buildingAt(g, t)) {
+        if (!tryLink(g, st, t, sx, sy)) showTip(st.failReason, sx, sy);
+      }
+      if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
+      else if (st.kind === 'paint') { if (st.done.length) pushHistory({ type: 'paint', undo: st.done }); }
+      else if (st.kind === 'click') {
+        // a sign clicked again turns; undo turns it back
+        const had = S.tool === 'sign' ? (g.signs || []).find(s => s.x === t[0] && s.y === t[1]) : null;
+        const prev = had ? had.line : null;
+        const act = { type: S.tool, tile: t }, res = sim.act(g, act);
+        if (res.ok) { pushHistory({ type: S.tool, tile: t, prev }); hooks.changed(); } else showTip(res.reason, sx, sy);
+      } else if (st.kind === 'line') {
+        const b = snapEnd(g, st.a, t);
+        if (b[0] === st.a[0] && b[1] === st.a[1] && S.tool === 'highway' && !st.clicked) {
+          // a click without a drag: keep the start and wait for a click on the end
+          st.pending = true; st.clicked = true; st.id = null; S.stroke = st; setPreview(g, t, sx, sy); return;
+        }
+        if (b[0] === st.a[0] && b[1] === st.a[1]) { showTip(null); }
+        else {
+          const act = lineAction(S.tool, st.a, b), res = sim.act(g, act);
+          if (res.ok) { pushHistory({ type: S.tool, act, id: S.tool === 'highway' ? g.highways[g.highways.length - 1].id : null }); hooks.changed(); } else showTip(res.reason, sx, sy);
+        }
+      }
+      if (e.pointerType === 'touch') S.preview = null; else setPreview(g, t, sx, sy);
+    }
+
+    function beginGesture() {
+      const p = [...S.ptrs.values()];
+      S.gesture = { d: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mx: (p[0][0] + p[1][0]) / 2, my: (p[0][1] + p[1][1]) / 2 };
+      S.preview = null; hooks.tip(null);
+    }
+    function updateGesture() {
+      const p = [...S.ptrs.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2, gs = S.gesture;
+      cam.pan(mx - gs.mx, my - gs.my); cam.zoomAt(mx, my, d / gs.d); gs.d = d; gs.mx = mx; gs.my = my;
+    }
+    function onWheel(e) {
+      e.preventDefault(); const [sx, sy] = localPos(e);
+      cam.zoomAt(sx, sy, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
+      const g = getGame(); if (g && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(sx, sy), sx, sy);
+    }
+    function onLeave(e) { if (!S.stroke && e.pointerType !== 'touch') { S.preview = null; hooks.tip(null); } }
+
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', e => { S.ptrs.delete(e.pointerId); S.stroke = null; S.pan = null; S.gesture = null; });
+    canvas.addEventListener('pointerleave', onLeave);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.style.touchAction = 'none';
+
+    // ----- history and undo -----
+    function pushHistory(item) { S.history.push(item); if (S.history.length > 12) S.history.shift(); }
+    function undo() {
+      const g = getGame(); if (!g || !S.history.length) return false;
+      const h = S.history.pop();
+      const erase = t => sim.act(g, { type: 'erase', tile: t });
+      let res = { ok: true };
+      // erasing a stroke's last tile also clears its first when that was the only link
+      if (h.type === 'road') { for (const t of [...h.tiles].reverse()) { const r = erase(t); if (!r.ok && r.reason !== 'Nothing to erase') res = r; } }
+      else if (h.type === 'bridge') res = h.act.path.length > 2 ? erase(h.act.path[1]) : { ok: false, reason: "Can't undo that, erase it" };
+      else if (h.type === 'tunnel') {
+        const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
+        res = erase([a[0] + dx, a[1] + dy]);
+      } else if (h.type === 'light' || h.type === 'roundabout') res = sim.act(g, { type: 'unplace', what: h.type, tile: h.tile });
+      else if (h.type === 'sign') res = h.prev === null || h.prev === undefined ? sim.act(g, { type: 'unplace', what: 'sign', tile: h.tile }) : sim.act(g, { type: 'sign', tile: h.tile, line: h.prev });
+      else if (h.type === 'paint') { for (const u of [...h.undo].reverse()) { const r = sim.act(g, { type: 'paint', ...u }); if (!r.ok) res = r; } }
+      else if (h.type === 'highway') res = sim.act(g, { type: 'unplace', what: 'highway', id: h.id });
+      else res = { ok: false, reason: "Can't undo that, erase it" };
+      if (res.ok) { hooks.build('untick'); hooks.changed(); }
+      else showTip(res.reason, S.mouse[0], S.mouse[1]);
+      return res.ok;
+    }
+
+    return {
+      state: S,
+      get tool() { return S.tool; },
+      setTool(t) { S.tool = t; S.stroke = null; S.preview = null; hooks.tip(null); },
+      get preview() { return S.preview; },
+      // true while a build stroke (road, bridge, tunnel, highway) is held down
+      get drawing() { return !!S.stroke && (S.stroke.kind === 'road' || S.stroke.kind === 'line' || S.stroke.kind === 'box' || S.stroke.kind === 'paint'); },
+      // a highway start is placed and waits for a click on its end
+      get pendingLine() { return !!S.stroke && !!S.stroke.pending; },
+      get mouse() { return S.mouse; },
+      get hasMouse() { return S.hasMouse; },
+      clearHistory() { S.history.length = 0; S.stroke = null; S.preview = null; },
+      undo,
+      refreshPreview() { const g = getGame(); if (g && S.hasMouse && hooks.active() && !S.stroke) setPreview(g, cam.tileAt(S.mouse[0], S.mouse[1]), S.mouse[0], S.mouse[1]); },
+      cancel() { S.stroke = null; S.preview = null; S.pan = null; hooks.tip(null); },
+    };
+  }
+  return { snapStep, createInput };
+})();
+
+// ---- src/audio/audio.js ----
+const $m12 = (() => {
+  // Web Audio synth, no files (notes/art.md, Sound). One master volume.
+  const NOTE = { amber: 523.25, cyan: 587.33, pink: 659.25, lime: 783.99, violet: 880 }; // C major pentatonic
+
+  function createAudio() {
+    let ctx = null, master = null, humGain = null, humFilter = null, volume = 0.7, hidden = false, chimes = [], overFade = false;
+
+    function ensure() {
+      if (ctx) return ctx;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+      try {
+        ctx = new AC(); master = ctx.createGain(); master.gain.value = volume * volume * 0.8; master.connect(ctx.destination);
+        // city hum: looped low-passed noise
+        const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
+        for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.04 * w) / 1.04; d[i] = last * 8; }
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        humFilter = ctx.createBiquadFilter(); humFilter.type = 'lowpass'; humFilter.frequency.value = 160;
+        humGain = ctx.createGain(); humGain.gain.value = 0;
+        src.connect(humFilter); humFilter.connect(humGain); humGain.connect(master); src.start();
+      } catch (e) { ctx = null; return null; }
+      return ctx;
+    }
+    const ok = () => ctx && ctx.state !== 'closed' && !hidden;
+
+    function tone(freq, t0, dur, { type = 'sine', vol = 0.2, attack = 0.01, to = null, dest = null } = {}) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t0); if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(dest || master); o.start(t0); o.stop(t0 + dur + 0.05);
+    }
+    function noiseBurst(t0, dur, freq, vol, reverse = false) {
+      const n = Math.floor(ctx.sampleRate * dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) { const k = reverse ? i / n : 1 - i / n; d[i] = (Math.random() * 2 - 1) * k * k; }
+      const s = ctx.createBufferSource(); s.buffer = buf; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
+      const g = ctx.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(master); s.start(t0);
+    }
+
+    return {
+      unlock() { ensure(); if (ctx && ctx.state === 'suspended' && !hidden) ctx.resume(); },
+      setVolume(v) { volume = Math.min(1, Math.max(0, v)); if (master) master.gain.setTargetAtTime(volume * volume * 0.8, ctx.currentTime, 0.03); },
+      setHidden(h) { hidden = h; if (!ctx) return; if (h) ctx.suspend(); else ctx.resume(); },
+      // cars: number on the road; running: hum on only while a run is live
+      hum(cars, running) {
+        if (!ctx || !humGain) return;
+        const target = running && !overFade ? Math.min(0.1, 0.012 + cars * 0.0016) : 0;
+        humGain.gain.setTargetAtTime(target, ctx.currentTime, 0.4);
+        humFilter.frequency.setTargetAtTime(150 + Math.min(cars, 60) * 4, ctx.currentTime, 0.4);
+      },
+      resetRun() { overFade = false; },
+      arrive(colour) {
+        if (!ok()) return; const now = ctx.currentTime;
+        chimes = chimes.filter(t => now - t < 1); if (chimes.length >= 4) return;
+        const vol = 0.14 / (1 + chimes.length * 0.7); chimes.push(now);
+        const f = NOTE[colour] || 660;
+        tone(f, now, 0.9, { vol, attack: 0.004 }); tone(f * 2.01, now, 0.4, { vol: vol * 0.25, attack: 0.004 });
+      },
+      warn(level = 1) {
+        if (!ok()) return; const t = ctx.currentTime, v = level > 1 ? 0.2 : 0.15;
+        tone(196, t, 0.28, { vol: v, type: 'triangle' }); tone(165, t + 0.2, 0.34, { vol: v, type: 'triangle' });
+      },
+      spawn(bright) {
+        if (!ok()) return; const t = ctx.currentTime;
+        const notes = bright ? [392, 587.33, 783.99] : [293.66, 392];
+        notes.forEach((f, i) => tone(f, t + i * 0.09, bright ? 1.2 : 0.9, { vol: bright ? 0.07 : 0.05, attack: 0.25 }));
+      },
+      tick(i = 0) { if (!ok()) return; const t = ctx.currentTime; tone(520 + (i % 5) * 18, t, 0.05, { vol: 0.07, type: 'triangle', attack: 0.002 }); },
+      untick() { if (!ok()) return; const t = ctx.currentTime; tone(380, t, 0.06, { vol: 0.06, type: 'triangle', attack: 0.002, to: 520 }); },
+      thunk() { if (!ok()) return; const t = ctx.currentTime; tone(130, t, 0.16, { vol: 0.25, to: 70, attack: 0.003 }); noiseBurst(t, 0.06, 500, 0.05); },
+      card() { if (!ok()) return; const t = ctx.currentTime; [261.63, 329.63, 392, 493.88].forEach((f, i) => tone(f, t + i * 0.04, 1.4, { vol: 0.07, type: 'triangle', attack: 0.03 })); },
+      over() {
+        if (!ctx) return; overFade = true; if (humGain) humGain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+        if (!ok()) return; const t = ctx.currentTime;
+        [[440, 0], [349.23, 0.5], [293.66, 1.0], [220, 1.5]].forEach(([f, d]) => tone(f, t + d, 2.4, { vol: 0.08, type: 'triangle', attack: 0.15 }));
+      },
+      click() { if (!ok()) return; tone(900, ctx.currentTime, 0.03, { vol: 0.025, attack: 0.002 }); },
+    };
+  }
+  return { createAudio };
+})();
+
+// ---- src/ui/icons.js ----
+const $m13 = (() => {
+  // Small tray icons (24px) and large card icons (64px), line style per art.md.
+  const TRAY = {
+    road: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20 L10 4 M20 20 L14 4"/><path d="M12 7v2 M12 12v2 M12 17v2" stroke-width="1.6"/></svg>',
+    light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="3" width="8" height="18" rx="4"/><circle cx="12" cy="8" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/></svg>',
+    roundabout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><path d="M12 2v4 M12 18v4 M2 12h4 M18 12h4"/></svg>',
+    bridge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h20 M2 15h20"/><path d="M5 15c0-3 3-4 7-4s7 1 7 4" stroke-width="1.6"/></svg>',
+    tunnel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 20V12a9 9 0 0 1 18 0v8"/><path d="M8 20v-7a4 4 0 0 1 8 0v7" stroke-width="1.6"/></svg>',
+    highway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18 L21 7"/><path d="M3 22 L21 11" stroke-width="1.6"/><path d="M7 20v-4 M17 14v-4" stroke-width="1.6"/></svg>',
+    oneway: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h16 M14 7l5 5-5 5"/></svg>',
+    sign: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z"/><path d="M12 8.5l3.5 3.5-3.5 3.5-3.5-3.5z" fill="currentColor" stroke="none" opacity=".55"/></svg>',
+    fast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l6 6-6 6 M12 6l6 6-6 6"/></svg>',
+    erase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12 M18 6L6 18"/></svg>',
+  };
+  const CARD = {
+    light: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><rect x="22" y="6" width="20" height="52" rx="10"/><circle cx="32" cy="21" r="3.5" fill="#fff1c1" opacity=".5"/><circle cx="32" cy="32" r="3.5"/><circle cx="32" cy="43" r="3.5"/></svg>',
+    roundabout: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><circle cx="32" cy="32" r="16"/><circle cx="32" cy="32" r="6" fill="#fff1c1" opacity=".25" stroke="none"/><path d="M32 4v12 M32 48v12 M4 32h12 M48 32h12"/></svg>',
+    bridge: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M4 24h56 M4 40h56"/><path d="M12 40c0-9 8-12 20-12s20 3 20 12" stroke-width="2.5"/><path d="M20 40v-7 M32 40v-12 M44 40v-7" stroke-width="2"/></svg>',
+    tunnel: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M8 56V34a24 24 0 0 1 48 0v22"/><path d="M20 56V36a12 12 0 0 1 24 0v20" stroke-width="2.5"/><path d="M32 56v-6 M32 44v-3" stroke-width="2"/></svg>',
+    highway: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M6 40 L58 18"/><path d="M6 48 L58 26"/><path d="M14 44v12 M50 29v12" stroke-width="2.5"/></svg>',
+    oneway: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22h52 M6 42h52" stroke-width="2.5" opacity=".5"/><path d="M14 32h32 M38 24l8 8-8 8"/></svg>',
+    sign: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linejoin="round"><path d="M32 6l26 26-26 26L6 32z"/><path d="M32 18l14 14-14 14-14-14z" fill="#fff1c1" opacity=".35" stroke="none"/></svg>',
+    fast: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16l16 16-16 16 M30 16l16 16-16 16"/><path d="M50 22v20" stroke-width="2.5" opacity=".5"/></svg>',
+    road: '<svg viewBox="0 0 64 64" fill="none" stroke="#fff1c1" stroke-width="3" stroke-linecap="round"><path d="M14 56 L26 8 M50 56 L38 8"/><path d="M32 14v6 M32 28v6 M32 42v6" stroke-width="2.5"/></svg>',
+  };
+  const PLAY = '<svg width="10" height="12" viewBox="0 0 10 12"><rect x="1" y="1" width="3" height="10" rx="1" fill="currentColor"/><rect x="6" y="1" width="3" height="10" rx="1" fill="currentColor"/></svg>';
+  const GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2"/></svg>';
+  const LABEL = { road: 'Road', light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel', highway: 'Highway', oneway: 'One-way street', sign: 'Priority sign', fast: 'Fast lane', erase: 'Erase' };
+  return { TRAY, CARD, PLAY, GEAR, LABEL };
+})();
+
+// ---- src/ui/hud.js ----
+const $m14 = (() => {
+  const { TRAY, PLAY, GEAR, LABEL } = $m13;
+
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const dayName = i => DAYS[((i % 7) + 7) % 7];
+  function fmtTime(s) { if (!(s > 0)) return '0:00'; s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  const fmtNum = n => Math.round(n || 0).toLocaleString('en-US');
+  const TOOLS = ['road', 'light', 'roundabout', 'sign', 'bridge', 'tunnel', 'highway', 'oneway', 'fast'];
+
+  // h: { speed(n), tool(name), menu() }
+  function createHud(root, h) {
+    root.insertAdjacentHTML('beforeend', `
+    <div class="panel tl hidden" id="tl">
+      <div class="day">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="2"/><circle id="pie" cx="17" cy="17" r="7" fill="none" stroke="#fff1c1" stroke-width="14" stroke-dasharray="0 44" transform="rotate(-90 17 17)" opacity=".85"/></svg>
+        <div><div class="dname" id="dname">Monday</div><div class="dnum" id="dnum">Day 1</div></div>
+      </div>
+      <div class="speed"><button data-s="0" aria-label="Pause">${PLAY}</button><button data-s="1">1×</button><button data-s="2">2×</button><button data-s="4">4×</button><button id="gear" aria-label="Menu">${GEAR}</button></div>
+    </div>
+    <div class="panel tr hidden" id="tr">
+      <div class="stat"><span class="lbl">Avg commute</span><span class="val" id="avg">0:00</span></div>
+      <div class="stat"><span class="lbl">Score</span><span class="val" id="score">0</span></div>
+    </div>
+    <div class="panel tray hidden" id="tray"></div>
+    <div class="tip hidden" id="tip"></div>
+    <div class="info hidden" id="info"></div>`);
+    const $ = id => root.querySelector('#' + id);
+    const tl = $('tl'), tr = $('tr'), tray = $('tray'), tipEl = $('tip'), infoEl = $('info');
+    const cache = {};
+    const set = (k, el, v, fn) => { if (cache[k] !== v) { cache[k] = v; fn ? fn(el, v) : (el.textContent = v); } };
+    tl.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => h.speed(+b.dataset.s)));
+    $('gear').addEventListener('click', () => h.menu());
+    let shown = [], seen = new Set(['road']);
+
+    function buildTray(game) {
+      for (const t of TOOLS) if (game.inventory[t] > 0) seen.add(t);
+      const list = TOOLS.filter(t => seen.has(t));
+      if (list.join() === shown.join() && tray.childElementCount) return;
+      shown = list;
+      tray.innerHTML = list.map(t => `<button class="tool" data-t="${t}" aria-label="${LABEL[t]}" title="${LABEL[t]}">${TRAY[t]}<span class="n" data-n="${t}">0</span></button>`).join('')
+        + `<div class="sep"></div><button class="tool" data-t="erase" aria-label="Erase" title="Erase">${TRAY.erase}<span class="n">&nbsp;</span></button>`;
+      tray.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => h.tool(b.dataset.t)));
+      cache.tool = null; for (const k in cache) if (k[0] === 'n') delete cache[k];
+    }
+
+    return {
+      show(on) { for (const e of [tl, tr, tray]) e.classList.toggle('hidden', !on); if (!on) { tipEl.classList.add('hidden'); infoEl.classList.add('hidden'); } },
+      hideTray(on) { tray.classList.toggle('hidden', on); },
+      resetTools() { seen = new Set(['road']); shown = []; tray.innerHTML = ''; for (const k in cache) delete cache[k]; },
+      update(game, s) {
+        const t = game.time;
+        set('dn', $('dname'), dayName(t.weekday));
+        set('d', $('dnum'), 'Day ' + t.day);
+        set('pie', $('pie'), Math.round(t.dayFrac * 88), (e, v) => e.setAttribute('stroke-dasharray', `${v / 2} 44`));
+        set('av', $('avg'), game.trips > 0 ? fmtTime(game.avgCommute) : '–');
+        set('sc', $('score'), fmtNum(game.score));
+        set('sp', tl, s.speed, (e, v) => e.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', +b.dataset.s === v)));
+        buildTray(game);
+        for (const t2 of shown) {
+          const n = game.inventory[t2] | 0, btn = tray.querySelector(`[data-t="${t2}"]`);
+          set('n' + t2, btn, n, (e, v) => { e.querySelector('.n').textContent = v; e.classList.toggle('empty', v <= 0); });
+        }
+        set('tool', tray, s.tool, (e, v) => e.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === v)));
+      },
+      // card for the workplace under the mouse; html is built from numbers only
+      info(html, x, y) {
+        if (!html) { if (cache.info !== null) { cache.info = null; infoEl.classList.add('hidden'); } return; }
+        if (cache.info !== html) { cache.info = html; infoEl.innerHTML = html; }
+        infoEl.classList.remove('hidden');
+        const w = infoEl.offsetWidth || 200, h = infoEl.offsetHeight || 80;
+        infoEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px';
+        infoEl.style.top = Math.max(8, Math.min(innerHeight - h - 24, y)) + 'px';
+      },
+      tip(text, x, y) {
+        if (!text) { tipEl.classList.add('hidden'); return; }
+        tipEl.textContent = text; tipEl.classList.remove('hidden');
+        const w = tipEl.offsetWidth || 120;
+        tipEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px'; tipEl.style.top = Math.max(8, y) + 'px';
+      },
+    };
+  }
+  return { dayName, fmtTime, fmtNum, createHud };
+})();
+
+// ---- src/ui/screens.js ----
+const $m15 = (() => {
+  const { CARD } = $m13;
+  const { dayName, fmtNum } = $m14;
+  const { C } = $m0;
+  const { WEEKLY_ROAD: WEEKLY } = $m2;
+
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  const HOW = [
+    ['Roads', 'Drag to draw road from a house to a workplace of the same colour. Cars drive on their own. You only have so many road tiles, and erasing gives them back.'],
+    ['Houses and workplaces', 'Each house sends a car to a workplace of its colour, then home. Match them by colour and by the mark in the middle.'],
+    ['Rings', 'A ring fills around a workplace while trips are waiting and drains as cars arrive. Over three quarters it turns red and pulses. A full ring ends the run.'],
+    ['Days', 'A new building shows up every day. Last as many days as you can. Your score counts quick trips more.'],
+    ['Cards', 'On the first trip, then every Sunday, pick one of three cards. Each gives a tool or road. A red line is a catch.'],
+    ['Traffic light', 'Click a crossing. It turns green for whichever side has cars waiting, with a short stop between.'],
+    ['Roundabout', 'Click the middle of a crossing. Needs a 3 by 3 area with no buildings. Steady flow for busy junctions.'],
+    ['Bridge', 'Drag from land across 1 to 4 tiles of water to land on the other side.'],
+    ['Tunnel', 'Drag from land under up to 6 tiles of hill or water. Cars go underground and the surface stays free.'],
+    ['Priority sign', 'Click a crossing. Cars on the road it points along never stop there; the side roads stop and wait for a gap. Click it again to turn it to the other road.'],
+    ['One-way street', 'Drag along a road: cars may then only drive it the way you dragged. Drag the other way to turn it round, or the same way again to make it two-way. Cars must always have a way back, so one-ways go on loops.'],
+    ['Fast lane', 'Drag along a road to make cars drive it faster. Drag over it again to take it off. Good for a long busy stretch.'],
+    ['Highway', 'Click where it starts, then click where it ends (or drag): any angle, 4 to 20 tiles. It passes over everything and joins roads only at its two ends. Right click cancels.'],
+  ];
+  const KEYS = 'Left-drag draws, right-drag erases. With the erase tool (E), drag a box to clear everything inside it. Scroll to zoom, middle-drag or Space-drag to pan. Space pause, 1 2 3 speed, R road, E erase, Ctrl+Z undo, Esc menu.';
+
+  function paintPreview(canvas, terrain) {
+    const h = terrain.length, w = terrain[0].length, k = 4;
+    canvas.width = w * k; canvas.height = h * k;
+    const g = canvas.getContext('2d');
+    const col = { '.': '#121830', '#': '#080b16', p: '#14342c', '~': '#10305a', '^': '#222c4a' };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = col[terrain[y][x]] || C.bg; g.fillRect(x * k, y * k, k, k); }
+  }
+
+  // cb: resetProgress startMap(id) continueRun() pick(i) resume() restart() backToMaps() volume(v) retry() click()
+  function createScreens(root, cb) {
+    const mk = (id, cls = '') => { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.id = id; root.appendChild(d); return d; };
+    const maps = mk('maps'), pick = mk('pick'), pause = mk('pause'), how = mk('how'), over = mk('over', 'clear over');
+    let howFrom = null;
+    const all = { maps, pick, pause, how, over };
+    const show = (el, on) => el.classList.toggle('show', on);
+    const btn = (el, sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', e => { cb.click(); fn(b, e); }));
+
+    function showMaps(list, progress, resume) {
+      maps.innerHTML = `
+        <div class="ohead"><h1>Gridlock</h1><p>Pick a map</p></div>
+        ${resume ? `<div class="cont"><span>${esc(resume.name)} · Day ${resume.day}</span><button class="btn main" id="cont">Continue</button></div>` : ''}
+        <div class="maps">${list.map((m, i) => `
+          <div class="mapcard ${m.locked ? 'locked' : ''}" data-id="${esc(m.id)}">
+            <canvas></canvas><h2>${esc(m.name)}</h2><p class="blurb">${esc(m.blurb)}</p>
+            <div class="best">${m.locked ? 'Last 25 days on ' + esc(list[i - 1].name) + ' to unlock' : (progress.best[m.id] ? `Best ${progress.best[m.id].days} days · ${fmtNum(progress.best[m.id].score)}` : 'Not played yet')}</div>
+          </div>`).join('')}</div>
+        <div class="links"><button id="howlink">How to play</button><button id="resetlink">Reset progress</button></div>
+        <div class="credit">A GAME BY CUBICOBELUS</div>`;
+      maps.querySelectorAll('.mapcard').forEach((el, i) => {
+        paintPreview(el.querySelector('canvas'), list[i].terrain);
+        if (!list[i].locked) el.addEventListener('click', () => { cb.click(); cb.startMap(list[i].id); });
+      });
+      const c = maps.querySelector('#cont'); if (c) c.addEventListener('click', () => { cb.click(); cb.continueRun(); });
+      maps.querySelector('#howlink').addEventListener('click', () => { cb.click(); showHow('maps'); });
+      maps.querySelector('#resetlink').addEventListener('click', () => { if (confirm('Reset all progress? This clears your best scores, unlocked maps and any saved run.')) cb.resetProgress(); });
+      show(maps, true);
+    }
+
+    function showPick(game) {
+      const t = game.time;
+      pick.innerHTML = `<div class="ohead"><h1>Pick a card</h1><p>${dayName(t.weekday)} · day ${t.day}${t.weekday === 6 ? ' · +' + WEEKLY + ' road this week' : ''}</p></div>
+        <div class="cards">${game.offer.map((o, i) => `
+          <button class="card" data-i="${i}">${CARD[o.tool] || CARD.road}<h2>${esc(o.title)}</h2><div class="give">${esc(o.give)}</div>${o.downside ? `<div class="cost">${esc(o.downside)}</div>` : ''}</button>`).join('')}</div>`;
+      btn(pick, '.card', b => cb.pick(+b.dataset.i));
+      show(pick, true);
+    }
+
+    function showPause(vol) {
+      pause.innerHTML = `<div class="box"><h2>Paused</h2>
+        <button class="btn main" data-a="resume">Resume</button>
+        <button class="btn" data-a="restart">Restart</button>
+        <button class="btn" data-a="how">How to play</button>
+        <button class="btn" data-a="maps">Back to maps</button>
+        <label class="vol">Volume<input type="range" min="0" max="100" value="${Math.round(vol * 100)}" id="vol"></label></div>`;
+      btn(pause, '[data-a]', b => { const a = b.dataset.a; if (a === 'resume') cb.resume(); else if (a === 'restart') cb.restart(); else if (a === 'how') showHow('pause'); else cb.backToMaps(); });
+      pause.querySelector('#vol').addEventListener('input', e => cb.volume(+e.target.value / 100));
+      show(pause, true);
+    }
+
+    function showHow(from) {
+      howFrom = from;
+      how.innerHTML = `<div class="box how"><h2>How to play</h2>
+        ${HOW.map(([h, p]) => `<div><h3>${h}</h3><p>${p}</p></div>`).join('')}
+        <div><h3>Controls</h3><p class="k">${KEYS}</p></div>
+        <button class="btn main" id="howback">Back</button></div>`;
+      how.querySelector('#howback').addEventListener('click', () => { cb.click(); hideHow(); });
+      show(how, true); if (from === 'pause') show(pause, false);
+    }
+    function hideHow() { show(how, false); if (howFrom === 'pause') show(pause, true); howFrom = null; }
+
+    function showOver(info) {
+      over.innerHTML = `<div class="box"><div class="big">${info.days}<small>${info.days === 1 ? 'day' : 'days'}</small></div>
+        <div class="sc">Score ${fmtNum(info.score)}</div>
+        <div class="why">${info.best ? 'New best. ' : ''}${esc(info.why)}</div>
+        ${info.cause ? `<div class="cause">${esc(info.cause)}</div>` : ''}
+        <div class="row"><button class="btn main" data-a="retry">Retry</button><button class="btn" data-a="maps">Maps</button></div></div>`;
+      btn(over, '[data-a]', b => (b.dataset.a === 'retry' ? cb.retry() : cb.backToMaps()));
+      show(over, true);
+    }
+
+    return {
+      showMaps, showPick, showPause, showHow, showOver,
+      hide(name) { if (name === 'how') hideHow(); else show(all[name], false); },
+      hideAll() { for (const k in all) show(all[k], false); howFrom = null; },
+      isOpen(name) { return all[name].classList.contains('show'); },
+      anyModal() { return ['pick', 'pause', 'how'].some(k => all[k].classList.contains('show')); },
+    };
+  }
+  return { paintPreview, createScreens };
+})();
+
+// ---- src/ui/store.js ----
+const $m16 = (() => {
+  // Browser storage. Every access is wrapped; the game works without it.
+  const PK = 'commute.progress', RK = 'commute.resume';
+  // Save format version. A save with no v is v1 (older saves are kept); a newer v is ignored.
+  const VERSION = 1;
+  const known = o => o && typeof o === 'object' && (o.v === undefined || (typeof o.v === 'number' && o.v <= VERSION));
+
+  function loadProgress() {
+    const d = { best: {}, unlocked: [], volume: 0.7, tutorialDone: false };
+    try {
+      const o = JSON.parse(localStorage.getItem(PK) || 'null');
+      if (known(o)) {
+        if (o.best && typeof o.best === 'object') d.best = o.best;
+        if (Array.isArray(o.unlocked)) d.unlocked = o.unlocked;
+        if (typeof o.volume === 'number') d.volume = Math.min(1, Math.max(0, o.volume));
+        d.tutorialDone = !!o.tutorialDone;
+      }
+    } catch (e) { /* storage unavailable */ }
+    return d;
+  }
+  function saveProgress(p) { try { localStorage.setItem(PK, JSON.stringify({ ...p, v: VERSION })); } catch (e) { /* ignore */ } }
+
+  function loadResume() {
+    try { const o = JSON.parse(localStorage.getItem(RK) || 'null'); return known(o) && o.state ? o : null; } catch (e) { return null; }
+  }
+  function saveResume(mapId, state, day) { try { localStorage.setItem(RK, JSON.stringify({ v: VERSION, mapId, state, day, at: Date.now() })); } catch (e) { /* ignore */ } }
+  function clearResume() { try { localStorage.removeItem(RK); } catch (e) { /* ignore */ } }
+
+  function clearProgress() { try { localStorage.removeItem(PK); localStorage.removeItem(RK); } catch (e) { /* ignore */ } }
+  return { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress };
 })();
 
 // ---- src/sim/cards.js ----
 const $m17 = (() => {
   // Offers, pools, triggers and downsides.
   const T = $m2;
-  const { rnd, rint, shuffle } = $m4;
-  const { spawnAhead } = $m5;
+  const { rnd, rint, shuffle } = $m3;
+  const { spawnAhead } = $m4;
 
   const NAMES = {
     light: 'Traffic light', roundabout: 'Roundabout', bridge: 'Bridge', tunnel: 'Tunnel',
@@ -4433,12 +4469,12 @@ const $m17 = (() => {
 const $m18 = (() => {
   // One step of the whole sim; actions; serialise / load. No DOM, deterministic.
   const T = $m2;
-  const { makeRng } = $m4;
-  const { RT, setRT, makeRT, rebuildIndex, addBuilding, computeReach, spawnDay, fireTriggers } = $m5;
-  const { rebuildAdj, runAction } = $m12;
-  const { refreshGraph, trafficStep } = $m16;
-  const { demandStep } = $m15;
-  const insight = $m14;
+  const { makeRng } = $m3;
+  const { RT, setRT, makeRT, rebuildIndex, addBuilding, computeReach, spawnDay, fireTriggers } = $m4;
+  const { rebuildAdj, runAction } = $m5;
+  const { refreshGraph, trafficStep } = $m9;
+  const { demandStep } = $m8;
+  const insight = $m7;
   const { openOffer, checkPick, applyPick } = $m17;
 
   const STEP_MS = T.STEP_MS;
@@ -4582,13 +4618,13 @@ const $m18 = (() => {
 // ---- src/main.js ----
 (async () => {
   const { Camera } = $m1;
-  const { createRenderer } = $m3;
+  const { createRenderer } = $m10;
   const { T, COLOUR_NAMES, doorTile } = $m0;
-  const { createInput } = $m6;
-  const { createAudio } = $m7;
-  const { createHud } = $m9;
-  const { createScreens } = $m10;
-  const { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress } = $m11;
+  const { createInput } = $m11;
+  const { createAudio } = $m12;
+  const { createHud } = $m14;
+  const { createScreens } = $m15;
+  const { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress } = $m16;
   const sim = $m18;
   const { UNLOCK_DAY: T_UNLOCK } = $m2;
 
