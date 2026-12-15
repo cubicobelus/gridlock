@@ -1830,6 +1830,40 @@ const $m7 = (() => {
     });
   }
 
+  // Cars on their way to each workplace (driving, or about to leave home): workplace id -> count.
+  function onTheWay(game) {
+    const out = new Map();
+    const add = (wid) => out.set(wid, (out.get(wid) || 0) + 1);
+    for (const c of game.cars) if (c.phase === 'out' && c.wid != null) add(c.wid);
+    for (const L of game.launch || []) if (L.phase === 'out' && L.wid != null) add(L.wid);
+    return out;
+  }
+
+  // What the player sees when pointing at a house: where its car is, the
+  // workplace it goes to (this trip's, else its last trip's, else the nearest
+  // one its roads reach) and how its last trip there went.
+  function houseInfo(game, hid) {
+    const rt = RT(game), h = rt.byId.get(hid);
+    if (!h || !game.houses.includes(h)) return null;
+    const g = rt.graph, s = store(game), last = s.house.get(h.id) || null;
+    const compOf = (b) => { const k = tkey(...doorTile(b)); return g && g.nodes.has(k) ? g.comp.get(k) : null; };
+    const hc = compOf(h), road = hc != null;
+    const works = rt.worksByColour.get(h.colour) || [];
+    const reach = road ? works.filter((w) => compOf(w) === hc) : [];
+    const [hx, hy] = doorTile(h);
+    const far = (w) => { const [x, y] = doorTile(w); return Math.hypot(x - hx, y - hy); };
+    const near = reach.slice().sort((a, b) => far(a) - far(b))[0] || null;
+    const byId = (id) => (id == null ? null : works.find((w) => w.id === id) || null);
+    const w = byId(h.car.w) || (last && byId(last.wid)) || near;
+    const st = h.car.st;
+    const where = st === 'launch' || st === 'out' ? 'out' : st === 'stay' ? 'work' : st === 'launchB' || st === 'back' ? 'back' : 'home';
+    return {
+      id: h.id, colour: h.colour, x: h.x, y: h.y, road, where,
+      work: w ? { id: w.id, x: w.x, y: w.y, ok: reach.includes(w) } : null,
+      dur: last && w && last.wid === w.id ? last.dur : null, ideal: last && w && last.wid === w.id ? last.ideal : null,
+    };
+  }
+
   // What the player sees when pointing at a workplace.
   function workInfo(game, wid) {
     const rt = RT(game), w = rt.byId.get(wid);
@@ -1841,7 +1875,7 @@ const $m7 = (() => {
       return { x: h.x, y: h.y, ok, road, other, ratio };
     });
     return {
-      id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), trips: w.trips,
+      id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), way: onTheWay(game).get(w.id) || 0, trips: w.trips,
       avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
       unconnected: houses.filter(h => !h.ok && !h.other).length, // can reach no workplace of their colour
       noRoad: houses.filter(h => !h.road).length,                 // nothing at the door yet
@@ -1898,7 +1932,7 @@ const $m7 = (() => {
       spot: null,
     };
   }
-  return { noteWait, noteTrip, jams, workInfo, lossReason };
+  return { noteWait, noteTrip, jams, onTheWay, houseInfo, workInfo, lossReason };
 })();
 
 // ---- src/sim/demand.js ----
@@ -2897,6 +2931,7 @@ const $m10 = (() => {
   const { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } = $m0;
   const { GRACE } = $m2;
   const { drawPose } = $m9;
+  const { onTheWay } = $m7;
 
   const TAU = Math.PI * 2;
   const DOTS = GRACE;           // waiting-trip dots before the ring starts
@@ -2923,7 +2958,7 @@ const $m10 = (() => {
     };
     const st = {
       prev: new Map(), last: new Map(), ghosts: [], seen: new Map(), pulses: new Map(),
-      newWorks: new Set(), roadSig: '', road: null, mapKey: null,
+      newWorks: new Set(), roadSig: '', road: null, mapKey: null, dots: new Map(),
     };
     const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
 
@@ -2935,7 +2970,7 @@ const $m10 = (() => {
       return [vw, vh];
     }
     function reset(game) {
-      st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.roadSig = ''; st.ghostInit = false;
+      st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.dots.clear(); st.roadSig = ''; st.ghostInit = false;
       if (game) { for (const h of game.houses) st.seen.set('h' + h.id, -1e9); for (const w of game.works) st.seen.set('w' + w.id, -1e9); }
     }
     // a car's drawn pose: rounded through turns (drawPose), else the sim's own
@@ -3380,30 +3415,49 @@ const $m10 = (() => {
     function drawRingsAndLabels(game, now, zoom) {
       const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
       ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const k = Math.max(1, .8 / zoom);
+      const k = Math.max(1, .8 / zoom), way = onTheWay(game);
       for (const w of game.works) {
         const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
         const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
+        // Dots and ring keep a size on screen however far out the camera is, so
+        // a workplace in trouble can be found from across the map (art.md rule 4).
+        // One dot per car the workplace is waiting for: trips not sent yet plus cars on the
+        // way (Ethan 2026-12-15). A dot grows in when a trip is asked for and pops when its car arrives.
+        const dots = Math.min(DOTS, Math.max(0, w.demand | 0) + (way.get(w.id) || 0)), dr = Math.max(3.5, 4.5 / zoom), rw = Math.max(3.5, 4 / zoom);
+        let ds = st.dots.get(w.id);
+        if (!ds) { ds = { n: 0, born: [], pops: [] }; st.dots.set(w.id, ds); }
+        if (dots > ds.n) for (let i = ds.n; i < dots; i++) ds.born[i] = now;
+        else if (dots < ds.n) for (let i = dots; i < ds.n; i++) ds.pops.push({ i, t: now });
+        ds.n = dots; if (ds.pops.length) ds.pops = ds.pops.filter((p) => now - p.t < 400);
+        const slot = (i) => { const a = -Math.PI / 2 + (i + .5) * TAU / DOTS; return [cx + Math.cos(a) * R, cy + Math.sin(a) * R]; };
         ctx.save(); ctx.globalAlpha = e;
-        ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 3;
+        // the track: faint white when nothing waits, the workplace's colour once trips do
+        ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = dots ? c + '44' : 'rgba(255,255,255,.08)'; ctx.lineWidth = Math.max(3, 3 / zoom);
         const isNew = st.newWorks.has(w.id) && !(w.trips > 0);
         if (isNew) ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
         // Waiting trips: one dot per trip on the ring track, clockwise from the
         // top, up to 9 (the grace). Only when all 9 are lit does the ring fill.
-        const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
         if (dots) {
-          ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+          // close to failing (ring over 75%): the dots turn red with the ring, so the whole workplace reads red
+          const dc = w.ring > .75 ? C.danger : c;
+          ctx.save(); ctx.fillStyle = dc; ctx.shadowColor = dc; ctx.shadowBlur = 8;
           ctx.beginPath(); // one path, so one glow pass for all the dots
           for (let i = 0; i < dots; i++) {
-            const a = -Math.PI / 2 + (i + .5) * TAU / DOTS, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
-            ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, TAU);
+            const [x, y] = slot(i), r = dr * (.4 + .6 * ease((now - (ds.born[i] ?? 0)) / 220));
+            ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU);
           }
           ctx.fill();
           ctx.restore();
         }
+        // a car arrived: its dot opens into a fading ring
+        for (const pp of ds.pops) {
+          const q = (now - pp.t) / 400, [x, y] = slot(pp.i);
+          ctx.save(); ctx.globalAlpha = e * (1 - q) * .9; ctx.strokeStyle = c; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(x, y, dr * (1 + 1.6 * ease(q)), 0, TAU); ctx.stroke(); ctx.restore();
+        }
         if (w.ring > 0) {
           const bad = w.ring > .75; ctx.save(); if (bad) ctx.globalAlpha = e * pulse;
-          ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = rw; ctx.lineCap = 'round';
           ctx.shadowColor = bad ? C.danger : c; ctx.shadowBlur = bad ? 14 : 6; ctx.stroke(); ctx.restore();
         }
         const label = isNew ? 'new' : String(w.trips), ly = cy - R - 11 * k;
@@ -3489,8 +3543,27 @@ const $m10 = (() => {
       ctx.restore();
     }
     // Pointing at a workplace: a line to each of its houses, coloured by how its last trip went.
+    // A pointed-at house: a line to the workplace it goes to, coloured by its last
+    // trip like the workplace view (grey dashed: its roads don't reach it).
+    function drawHouseFocus(fo, now) {
+      const hx = (fo.x + .5) * T, hy = (fo.y + .5) * T, c = COL[fo.colour] || '#ccc';
+      ctx.save(); ctx.lineCap = 'round';
+      if (fo.work) {
+        const wx = (fo.work.x + 1) * T, wy = (fo.work.y + 1) * T, r = fo.dur == null ? null : fo.dur / Math.max(0.5, fo.ideal);
+        const col = !fo.work.ok ? C.muted : r == null ? C.text : r < 1.6 ? C.go : r < 2.6 ? C.warm : C.danger;
+        ctx.strokeStyle = col; ctx.globalAlpha = fo.work.ok ? .8 : .4; ctx.lineWidth = 2;
+        ctx.setLineDash(fo.work.ok ? [] : [4, 6]);
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(wx, wy); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
+      }
+      ctx.globalAlpha = .9; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
+      ctx.beginPath(); ctx.arc(hx, hy, T * .62, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
     function drawFocus(fo, now) {
       if (!fo) return;
+      if (fo.kind === 'house') { drawHouseFocus(fo, now); return; }
       const wx = (fo.x + 1) * T, wy = (fo.y + 1) * T, c = COL[fo.colour] || '#ccc';
       ctx.save(); ctx.lineCap = 'round';
       for (const h of fo.houses) {
@@ -4207,7 +4280,7 @@ const $m15 = (() => {
   const HOW = [
     ['Roads', 'Drag to draw road from a house to a workplace of the same colour. Cars drive on their own. You only have so many road tiles, and erasing gives them back.'],
     ['Houses and workplaces', 'Each house sends a car to a workplace of its colour, then home. Match them by colour and by the mark in the middle.'],
-    ['Rings', 'A ring fills around a workplace while trips are waiting and drains as cars arrive. Over three quarters it turns red and pulses. A full ring ends the run.'],
+    ['Dots and rings', 'Each dot around a workplace is a car it is waiting for, and it clears when that car arrives. When more than nine trips have no car on the way yet, a ring starts to fill; it drains as cars arrive. Over three quarters it turns red and pulses. A full ring ends the run.'],
     ['Days', 'A new building shows up every day. Last as many days as you can. Your score counts quick trips more.'],
     ['Cards', 'On the first trip, then every Sunday, pick one of three cards. Each gives a tool or road. A red line is a catch.'],
     ['Traffic light', 'Click a crossing. It turns green for whichever side has cars waiting, with a short stop between.'],
@@ -4611,8 +4684,10 @@ const $m18 = (() => {
   // player-facing traffic insight (read-only, runtime only)
   const jams = (game) => insight.jams(game);
   const workInfo = (game, wid) => insight.workInfo(game, wid);
+  const houseInfo = (game, hid) => insight.houseInfo(game, hid);
+  const onTheWay = (game) => insight.onTheWay(game);
   const lossReason = (game, wid) => insight.lossReason(game, wid);
-  return { STEP_MS, createGame, step, canAct, act, drainEvents, serialize, load, jams, workInfo, lossReason };
+  return { STEP_MS, createGame, step, canAct, act, drainEvents, serialize, load, jams, workInfo, houseInfo, onTheWay, lossReason };
 })();
 
 // ---- src/main.js ----
@@ -4797,11 +4872,12 @@ const $m18 = (() => {
     if (input.drawing || screens.anyModal() || !input.hasMouse) return none();
     const [mx, my] = input.mouse, [tx, ty] = cam.tileAt(mx, my);
     const w = g.works.find(o => tx >= o.x && tx <= o.x + 1 && ty >= o.y && ty <= o.y + 1);
-    if (!w) return none();
+    if (!w) { const h = g.houses.find(o => o.x === tx && o.y === ty); return h ? hoverHouse(g, h, mx, my) || none() : none(); }
     const fo = sim.workInfo(g, w.id);
     if (!fo) return none();
     const name = COLOUR_NAMES[fo.colour] || '';
-    const lines = [`<b>${name} workplace</b>`, `${fo.waiting} trip${fo.waiting === 1 ? '' : 's'} waiting · ${fo.trips} done`];
+    const need = fo.waiting + fo.way;
+    const lines = [`<b>${name} workplace</b>`, `Waiting for ${need} car${need === 1 ? '' : 's'}, ${fo.way} on the way · ${fo.trips} done`];
     if (fo.avg != null) {
       const r = fo.avg / Math.max(0.5, fo.ideal);
       lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
@@ -4811,6 +4887,22 @@ const $m18 = (() => {
     if (fo.elsewhere) lines.push(`${fo.elsewhere} house${fo.elsewhere === 1 ? '' : 's'} can only reach other ${name.toLowerCase()} workplaces`);
     hud.info(lines.join('<br>'), mx, my);
     return fo;
+  }
+  // Pointing at a house shows the workplace it goes to and how its last trip went.
+  function hoverHouse(g, h, mx, my) {
+    const fo = sim.houseInfo(g, h.id);
+    if (!fo) return null;
+    const name = COLOUR_NAMES[fo.colour] || '';
+    const where = { out: 'On the way to work', work: 'At work', back: 'On the way home', home: 'At home' }[fo.where];
+    const lines = [`<b>${name} house</b>`, where];
+    if (!fo.road) lines.push(`<span class="bad">No road at its door yet</span>`);
+    else if (!fo.work) lines.push(`<span class="bad">Its roads reach no ${name.toLowerCase()} workplace</span>`);
+    if (fo.dur != null) {
+      const r = fo.dur / Math.max(0.5, fo.ideal);
+      lines.push(`Last trip took ${Math.round(fo.dur)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
+    }
+    hud.info(lines.join('<br>'), mx, my);
+    return { kind: 'house', ...fo };
   }
 
   function frame(now) {

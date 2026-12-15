@@ -178,11 +178,12 @@ function hoverWork(g) {
   if (input.drawing || screens.anyModal() || !input.hasMouse) return none();
   const [mx, my] = input.mouse, [tx, ty] = cam.tileAt(mx, my);
   const w = g.works.find(o => tx >= o.x && tx <= o.x + 1 && ty >= o.y && ty <= o.y + 1);
-  if (!w) return none();
+  if (!w) { const h = g.houses.find(o => o.x === tx && o.y === ty); return h ? hoverHouse(g, h, mx, my) || none() : none(); }
   const fo = sim.workInfo(g, w.id);
   if (!fo) return none();
   const name = COLOUR_NAMES[fo.colour] || '';
-  const lines = [`<b>${name} workplace</b>`, `${fo.waiting} trip${fo.waiting === 1 ? '' : 's'} waiting · ${fo.trips} done`];
+  const need = fo.waiting + fo.way;
+  const lines = [`<b>${name} workplace</b>`, `Waiting for ${need} car${need === 1 ? '' : 's'}, ${fo.way} on the way · ${fo.trips} done`];
   if (fo.avg != null) {
     const r = fo.avg / Math.max(0.5, fo.ideal);
     lines.push(`Trips take ${Math.round(fo.avg)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
@@ -192,6 +193,22 @@ function hoverWork(g) {
   if (fo.elsewhere) lines.push(`${fo.elsewhere} house${fo.elsewhere === 1 ? '' : 's'} can only reach other ${name.toLowerCase()} workplaces`);
   hud.info(lines.join('<br>'), mx, my);
   return fo;
+}
+// Pointing at a house shows the workplace it goes to and how its last trip went.
+function hoverHouse(g, h, mx, my) {
+  const fo = sim.houseInfo(g, h.id);
+  if (!fo) return null;
+  const name = COLOUR_NAMES[fo.colour] || '';
+  const where = { out: 'On the way to work', work: 'At work', back: 'On the way home', home: 'At home' }[fo.where];
+  const lines = [`<b>${name} house</b>`, where];
+  if (!fo.road) lines.push(`<span class="bad">No road at its door yet</span>`);
+  else if (!fo.work) lines.push(`<span class="bad">Its roads reach no ${name.toLowerCase()} workplace</span>`);
+  if (fo.dur != null) {
+    const r = fo.dur / Math.max(0.5, fo.ideal);
+    lines.push(`Last trip took ${Math.round(fo.dur)} s, a good route ~${Math.round(fo.ideal)} s` + (r >= 1.6 ? ` <span class="bad">(${r.toFixed(1)}x)</span>` : ''));
+  }
+  hud.info(lines.join('<br>'), mx, my);
+  return { kind: 'house', ...fo };
 }
 
 function frame(now) {

@@ -25,7 +25,7 @@ Gridlock is made for a mouse on a computer screen; a phone layout comes later. Y
 
 ## Winning and losing
 
-There is no finish line. Each workplace has a ring that fills while trips to it are waiting and drains as cars arrive. Over three quarters it turns red and pulses, and a full ring ends the run. Demand keeps climbing, so every run ends sometime: the goal is to last as many days as you can.
+There is no finish line. Each workplace shows a dot for every car it is waiting for, and a dot clears when its car arrives. When more than nine trips have no car on the way yet, its ring starts to fill, and it drains as cars arrive. Over three quarters it turns red and pulses, and a full ring ends the run. Demand keeps climbing, so every run ends sometime: the goal is to last as many days as you can.
 
 The game over screen shows the days you lasted, your score and the likely cause (houses with no road, a crossing where commuters lost time, routes that are too long, or simply more trips than the roads can carry), and it points at the spot on the map. The score counts trips, and quick trips count more: a trip as fast as a good route scores 1, one that takes twice as long scores half.
 

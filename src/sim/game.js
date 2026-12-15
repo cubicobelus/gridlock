@@ -144,4 +144,6 @@ export function load(text) {
 // player-facing traffic insight (read-only, runtime only)
 export const jams = (game) => insight.jams(game);
 export const workInfo = (game, wid) => insight.workInfo(game, wid);
+export const houseInfo = (game, hid) => insight.houseInfo(game, hid);
+export const onTheWay = (game) => insight.onTheWay(game);
 export const lossReason = (game, wid) => insight.lossReason(game, wid);

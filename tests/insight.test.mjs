@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, jams, workInfo, lossReason } from '../src/sim/game.js';
+import { createGame, jams, workInfo, houseInfo, onTheWay, lossReason, step, act } from '../src/sim/game.js';
 import { runGame, loadMap } from '../tools/sim.mjs';
 import { blankMap, line } from './_util.mjs';
 
@@ -32,6 +32,33 @@ test('workplace info counts houses with no road to it; houses get no info card',
   assert.equal(workInfo(g, w.id).unconnected, 1);
   line(g, [3, 2], [8, 2]);
   assert.equal(workInfo(g, w.id).unconnected, 0);
+});
+
+test('house info names the workplace it goes to and how its last trip went', () => {
+  const g = createGame(blankMap(), 1, { noSpawn: true, noOver: true });
+  const w = g.works[0], h = g.houses[0];
+  assert.equal(houseInfo(g, w.id), null, 'a workplace is not a house');
+  let fo = houseInfo(g, h.id);
+  assert.equal(fo.road, false); assert.equal(fo.work, null); assert.equal(fo.where, 'home');
+  line(g, [3, 2], [8, 2]);
+  fo = houseInfo(g, h.id);
+  assert.equal(fo.road, true); assert.equal(fo.work.id, w.id, 'before any trip: the workplace its roads reach'); assert.ok(fo.work.ok);
+  g.started = true;
+  let sawOut = false;
+  for (let i = 0; i < 2000 && houseInfo(g, h.id).dur == null; i++) {
+    if (g.offer) act(g, { type: 'pick', index: 0 });
+    step(g);
+    if (houseInfo(g, h.id).where === 'out') {
+      sawOut = true;
+      assert.equal(onTheWay(g).get(w.id), 1, 'its car counts as on the way to that workplace (one dot)');
+      assert.equal(workInfo(g, w.id).way, 1);
+    }
+  }
+  fo = houseInfo(g, h.id);
+  assert.ok(sawOut, 'its car was seen on the way to work');
+  assert.ok(fo.dur > 0 && fo.ideal > 0, 'last trip timed');
+  assert.equal(fo.work.id, w.id);
+  assert.equal(onTheWay(g).get(w.id) || 0, 0, 'arrived: no longer on the way');
 });
 
 test('insight lives in runtime data only: never saved, so it cannot change a run', () => {

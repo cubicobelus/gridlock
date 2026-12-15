@@ -1,6 +1,7 @@
 import { T, RW, LANE, HLANE, HLANE2, C, COL, MARK, glyph, doorTile } from './palette.js';
 import { GRACE } from '../tuning.js';
 import { drawPose } from '../sim/traffic.js';
+import { onTheWay } from '../sim/insight.js';
 
 const TAU = Math.PI * 2;
 const DOTS = GRACE;           // waiting-trip dots before the ring starts
@@ -27,7 +28,7 @@ export function createRenderer(canvas) {
   };
   const st = {
     prev: new Map(), last: new Map(), ghosts: [], seen: new Map(), pulses: new Map(),
-    newWorks: new Set(), roadSig: '', road: null, mapKey: null,
+    newWorks: new Set(), roadSig: '', road: null, mapKey: null, dots: new Map(),
   };
   const beam = (() => { const g = ctx.createLinearGradient(4, 0, 24, 0); g.addColorStop(0, 'rgba(255,241,193,.20)'); g.addColorStop(1, 'rgba(255,241,193,0)'); return g; })();
 
@@ -39,7 +40,7 @@ export function createRenderer(canvas) {
     return [vw, vh];
   }
   function reset(game) {
-    st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.roadSig = ''; st.ghostInit = false;
+    st.prev.clear(); st.last.clear(); st.ghosts.length = 0; st.seen.clear(); st.pulses.clear(); st.newWorks.clear(); st.dots.clear(); st.roadSig = ''; st.ghostInit = false;
     if (game) { for (const h of game.houses) st.seen.set('h' + h.id, -1e9); for (const w of game.works) st.seen.set('w' + w.id, -1e9); }
   }
   // a car's drawn pose: rounded through turns (drawPose), else the sim's own
@@ -484,30 +485,49 @@ export function createRenderer(canvas) {
   function drawRingsAndLabels(game, now, zoom) {
     const pulse = .7 + .3 * Math.sin(now / 1000 * TAU);
     ctx.font = '600 12px Outfit, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const k = Math.max(1, .8 / zoom);
+    const k = Math.max(1, .8 / zoom), way = onTheWay(game);
     for (const w of game.works) {
       const e = ease((now - (st.seen.get('w' + w.id) ?? now)) / 500); if (e <= 0) continue;
       const cx = (w.x + 1) * T, cy = (w.y + 1) * T, c = COL[w.colour] || '#ccc', R = T * 1.45;
+      // Dots and ring keep a size on screen however far out the camera is, so
+      // a workplace in trouble can be found from across the map (art.md rule 4).
+      // One dot per car the workplace is waiting for: trips not sent yet plus cars on the
+      // way (Ethan 2026-12-15). A dot grows in when a trip is asked for and pops when its car arrives.
+      const dots = Math.min(DOTS, Math.max(0, w.demand | 0) + (way.get(w.id) || 0)), dr = Math.max(3.5, 4.5 / zoom), rw = Math.max(3.5, 4 / zoom);
+      let ds = st.dots.get(w.id);
+      if (!ds) { ds = { n: 0, born: [], pops: [] }; st.dots.set(w.id, ds); }
+      if (dots > ds.n) for (let i = ds.n; i < dots; i++) ds.born[i] = now;
+      else if (dots < ds.n) for (let i = dots; i < ds.n; i++) ds.pops.push({ i, t: now });
+      ds.n = dots; if (ds.pops.length) ds.pops = ds.pops.filter((p) => now - p.t < 400);
+      const slot = (i) => { const a = -Math.PI / 2 + (i + .5) * TAU / DOTS; return [cx + Math.cos(a) * R, cy + Math.sin(a) * R]; };
       ctx.save(); ctx.globalAlpha = e;
-      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 3;
+      // the track: faint white when nothing waits, the workplace's colour once trips do
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = dots ? c + '44' : 'rgba(255,255,255,.08)'; ctx.lineWidth = Math.max(3, 3 / zoom);
       const isNew = st.newWorks.has(w.id) && !(w.trips > 0);
       if (isNew) ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
       // Waiting trips: one dot per trip on the ring track, clockwise from the
       // top, up to 9 (the grace). Only when all 9 are lit does the ring fill.
-      const dots = Math.min(DOTS, Math.max(0, w.demand | 0));
       if (dots) {
-        ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 6;
+        // close to failing (ring over 75%): the dots turn red with the ring, so the whole workplace reads red
+        const dc = w.ring > .75 ? C.danger : c;
+        ctx.save(); ctx.fillStyle = dc; ctx.shadowColor = dc; ctx.shadowBlur = 8;
         ctx.beginPath(); // one path, so one glow pass for all the dots
         for (let i = 0; i < dots; i++) {
-          const a = -Math.PI / 2 + (i + .5) * TAU / DOTS, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
-          ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, TAU);
+          const [x, y] = slot(i), r = dr * (.4 + .6 * ease((now - (ds.born[i] ?? 0)) / 220));
+          ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU);
         }
         ctx.fill();
         ctx.restore();
       }
+      // a car arrived: its dot opens into a fading ring
+      for (const pp of ds.pops) {
+        const q = (now - pp.t) / 400, [x, y] = slot(pp.i);
+        ctx.save(); ctx.globalAlpha = e * (1 - q) * .9; ctx.strokeStyle = c; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y, dr * (1 + 1.6 * ease(q)), 0, TAU); ctx.stroke(); ctx.restore();
+      }
       if (w.ring > 0) {
         const bad = w.ring > .75; ctx.save(); if (bad) ctx.globalAlpha = e * pulse;
-        ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.min(1, w.ring) * TAU); ctx.strokeStyle = bad ? C.danger : c; ctx.lineWidth = rw; ctx.lineCap = 'round';
         ctx.shadowColor = bad ? C.danger : c; ctx.shadowBlur = bad ? 14 : 6; ctx.stroke(); ctx.restore();
       }
       const label = isNew ? 'new' : String(w.trips), ly = cy - R - 11 * k;
@@ -593,8 +613,27 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
   // Pointing at a workplace: a line to each of its houses, coloured by how its last trip went.
+  // A pointed-at house: a line to the workplace it goes to, coloured by its last
+  // trip like the workplace view (grey dashed: its roads don't reach it).
+  function drawHouseFocus(fo, now) {
+    const hx = (fo.x + .5) * T, hy = (fo.y + .5) * T, c = COL[fo.colour] || '#ccc';
+    ctx.save(); ctx.lineCap = 'round';
+    if (fo.work) {
+      const wx = (fo.work.x + 1) * T, wy = (fo.work.y + 1) * T, r = fo.dur == null ? null : fo.dur / Math.max(0.5, fo.ideal);
+      const col = !fo.work.ok ? C.muted : r == null ? C.text : r < 1.6 ? C.go : r < 2.6 ? C.warm : C.danger;
+      ctx.strokeStyle = col; ctx.globalAlpha = fo.work.ok ? .8 : .4; ctx.lineWidth = 2;
+      ctx.setLineDash(fo.work.ok ? [] : [4, 6]);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(wx, wy); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = .8; ctx.strokeStyle = c; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
+    }
+    ctx.globalAlpha = .9; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.lineDashOffset = -now / 60;
+    ctx.beginPath(); ctx.arc(hx, hy, T * .62, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
   function drawFocus(fo, now) {
     if (!fo) return;
+    if (fo.kind === 'house') { drawHouseFocus(fo, now); return; }
     const wx = (fo.x + 1) * T, wy = (fo.y + 1) * T, c = COL[fo.colour] || '#ccc';
     ctx.save(); ctx.lineCap = 'round';
     for (const h of fo.houses) {

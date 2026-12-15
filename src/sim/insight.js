@@ -84,6 +84,40 @@ function connectedHouses(game, w) {
   });
 }
 
+// Cars on their way to each workplace (driving, or about to leave home): workplace id -> count.
+export function onTheWay(game) {
+  const out = new Map();
+  const add = (wid) => out.set(wid, (out.get(wid) || 0) + 1);
+  for (const c of game.cars) if (c.phase === 'out' && c.wid != null) add(c.wid);
+  for (const L of game.launch || []) if (L.phase === 'out' && L.wid != null) add(L.wid);
+  return out;
+}
+
+// What the player sees when pointing at a house: where its car is, the
+// workplace it goes to (this trip's, else its last trip's, else the nearest
+// one its roads reach) and how its last trip there went.
+export function houseInfo(game, hid) {
+  const rt = RT(game), h = rt.byId.get(hid);
+  if (!h || !game.houses.includes(h)) return null;
+  const g = rt.graph, s = store(game), last = s.house.get(h.id) || null;
+  const compOf = (b) => { const k = tkey(...doorTile(b)); return g && g.nodes.has(k) ? g.comp.get(k) : null; };
+  const hc = compOf(h), road = hc != null;
+  const works = rt.worksByColour.get(h.colour) || [];
+  const reach = road ? works.filter((w) => compOf(w) === hc) : [];
+  const [hx, hy] = doorTile(h);
+  const far = (w) => { const [x, y] = doorTile(w); return Math.hypot(x - hx, y - hy); };
+  const near = reach.slice().sort((a, b) => far(a) - far(b))[0] || null;
+  const byId = (id) => (id == null ? null : works.find((w) => w.id === id) || null);
+  const w = byId(h.car.w) || (last && byId(last.wid)) || near;
+  const st = h.car.st;
+  const where = st === 'launch' || st === 'out' ? 'out' : st === 'stay' ? 'work' : st === 'launchB' || st === 'back' ? 'back' : 'home';
+  return {
+    id: h.id, colour: h.colour, x: h.x, y: h.y, road, where,
+    work: w ? { id: w.id, x: w.x, y: w.y, ok: reach.includes(w) } : null,
+    dur: last && w && last.wid === w.id ? last.dur : null, ideal: last && w && last.wid === w.id ? last.ideal : null,
+  };
+}
+
 // What the player sees when pointing at a workplace.
 export function workInfo(game, wid) {
   const rt = RT(game), w = rt.byId.get(wid);
@@ -95,7 +129,7 @@ export function workInfo(game, wid) {
     return { x: h.x, y: h.y, ok, road, other, ratio };
   });
   return {
-    id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), trips: w.trips,
+    id: w.id, colour: w.colour, x: w.x, y: w.y, waiting: Math.max(0, w.demand | 0), way: onTheWay(game).get(w.id) || 0, trips: w.trips,
     avg: t ? t.dur : null, ideal: t ? t.ideal : null, houses,
     unconnected: houses.filter(h => !h.ok && !h.other).length, // can reach no workplace of their colour
     noRoad: houses.filter(h => !h.road).length,                 // nothing at the door yet
