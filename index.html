@@ -191,14 +191,27 @@ const $m1 = (() => {
     toWorld(sx, sy) { return [(sx - this.vw / 2) / this.zoom + this.x, (sy - this.vh / 2) / this.zoom + this.y]; }
     toScreen(wx, wy) { return [(wx - this.x) * this.zoom + this.vw / 2, (wy - this.y) * this.zoom + this.vh / 2]; }
     tileAt(sx, sy) { const [wx, wy] = this.toWorld(sx, sy); return [Math.floor(wx / T), Math.floor(wy / T)]; }
+    // A view that frames a box of tiles in the part of the screen the HUD leaves
+    // free: no closer than maxZoom, no further out than the whole-map fit.
+    frameFor(x0, y0, x1, y1, padTop, padBottom, maxZoom) {
+      const availH = Math.max(100, this.vh - padTop - padBottom);
+      const zoom = Math.max(this.fitZoom, Math.min(maxZoom, this.vw / ((x1 - x0) * T), availH / ((y1 - y0) * T)));
+      return { x: (x0 + x1) / 2 * T, y: (y0 + y1) / 2 * T + (padBottom - padTop) / 2 / zoom, zoom };
+    }
+    // Is a box of tiles inside the free part of the screen?
+    shows(x0, y0, x1, y1, padTop, padBottom) {
+      const [ax, ay] = this.toScreen(x0 * T, y0 * T), [bx, by] = this.toScreen(x1 * T, y1 * T);
+      return ax >= 0 && bx <= this.vw && ay >= padTop && by <= this.vh - padBottom;
+    }
+    // userAt: when the player last zoomed or panned (the auto camera backs off)
     zoomAt(sx, sy, factor) {
       const [wx, wy] = this.toWorld(sx, sy);
       this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, this.zoom * factor));
       this.x = wx - (sx - this.vw / 2) / this.zoom;
       this.y = wy - (sy - this.vh / 2) / this.zoom;
-      this.clamp(); this.anim = null;
+      this.clamp(); this.anim = null; this.userAt = performance.now();
     }
-    pan(dsx, dsy) { this.x -= dsx / this.zoom; this.y -= dsy / this.zoom; this.clamp(); this.anim = null; }
+    pan(dsx, dsy) { this.x -= dsx / this.zoom; this.y -= dsy / this.zoom; this.clamp(); this.anim = null; this.userAt = performance.now(); }
     clamp() {
       const m = T * 3;
       this.x = Math.min(this.worldW + m, Math.max(-m, this.x));
@@ -4622,7 +4635,38 @@ const $m18 = (() => {
     run = { game, mapId, mapIndex: mi, mapName: maps[mi].name, speed: 1, userSpeed: 1, acc: 0, pickOpen: false, overHandled: false, tutorial, lastDay: game.time.day, warnSec: -1 };
     screens.hideAll(); input.clearHistory(); input.setTool('road'); hud.resetTools();
     cam.setViewport(innerWidth, innerHeight); cam.fit(game.map.w, game.map.h, 70, 90);
+    Object.assign(run, { follow: true, refocus: false, camAt: cam.userAt || 0, nh: game.houses.length, nw: game.works.length });
+    frameTown(1200);
     renderer.reset(game); audio.resetRun(); hud.show(true); hud.hideTray(false);
+  }
+
+  // Auto camera: a run opens on the town, and the view eases out when a new
+  // building lands outside it. Zooming or panning hands the camera to the
+  // player; the next building that lands out of view takes it back, once the
+  // player has left the camera alone for a few seconds. Never mid-stroke, since
+  // moving the view under a drag would bend the road.
+  const AUTO_ZOOM_MAX = 2, AUTO_PAD = 3, AUTO_IDLE_MS = 4000, PAD_TOP = 70, PAD_BOTTOM = 90;
+  const boxOf = b => { const s = b.tier !== undefined ? 2 : 1; return [b.x, b.y, b.x + s, b.y + s]; };
+  function frameTown(ms) {
+    const g = run.game; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of [...g.houses, ...g.works]) {
+      const [a, c, d, e] = boxOf(b);
+      x0 = Math.min(x0, a); y0 = Math.min(y0, c); x1 = Math.max(x1, d); y1 = Math.max(y1, e);
+    }
+    if (x0 === Infinity) return;
+    const f = cam.frameFor(x0 - AUTO_PAD, y0 - AUTO_PAD, x1 + AUTO_PAD, y1 + AUTO_PAD, PAD_TOP, PAD_BOTTOM, cam.fitZoom * AUTO_ZOOM_MAX);
+    if (ms) cam.animateTo(f.x, f.y, f.zoom, ms);
+    else { cam.x = f.x; cam.y = f.y; cam.zoom = f.zoom; cam.anim = null; }
+  }
+  function autoCam(g, now) {
+    if (g.over) return;
+    if ((cam.userAt || 0) > run.camAt) { run.camAt = cam.userAt; run.follow = false; }
+    const fresh = [...g.houses.slice(run.nh), ...g.works.slice(run.nw)];
+    run.nh = g.houses.length; run.nw = g.works.length;
+    if (fresh.some(b => { const [a, c, d, e] = boxOf(b); return !cam.shows(a - 1, c - 1, d + 1, e + 1, PAD_TOP, PAD_BOTTOM); })) run.refocus = true;
+    if (run.refocus && !input.drawing && (run.follow || now - run.camAt > AUTO_IDLE_MS)) {
+      run.refocus = false; run.follow = true; frameTown(1500);
+    }
   }
   function newGame(mapId) { const m = maps.find(x => x.id === mapId); return sim.createGame(m, (Math.random() * 2 ** 31) | 0); }
   function startMap(id) { beginRun(newGame(id), id, { tutorial: maps[0].id === id && !progress.tutorialDone }); }
@@ -4696,6 +4740,7 @@ const $m18 = (() => {
     } else if (!live) run.acc = 0;
     run.alpha = live ? run.acc / STEP_MS : 1;
     handleEvents(g, now);
+    autoCam(g, now);
 
     if (g.time.day !== run.lastDay) { run.lastDay = g.time.day; }
     if (g.over && !run.overHandled) handleOver(g, now);
@@ -4776,7 +4821,10 @@ const $m18 = (() => {
   });
   audio.setVolume(progress.volume);
 
-  function onResize() { const [w, h] = renderer.resize(); cam.setViewport(w, h); if (run) cam.fit(run.game.map.w, run.game.map.h, 70, 90); }
+  function onResize() {
+    const [w, h] = renderer.resize(); cam.setViewport(w, h);
+    if (run) { cam.fit(run.game.map.w, run.game.map.h, PAD_TOP, PAD_BOTTOM); if (run.follow) frameTown(0); }
+  }
   addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', () => { hidden = document.hidden; audio.setHidden(hidden); last = performance.now(); if (hidden) persistRun(); });
   addEventListener('pagehide', persistRun);

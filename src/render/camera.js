@@ -20,14 +20,27 @@ export class Camera {
   toWorld(sx, sy) { return [(sx - this.vw / 2) / this.zoom + this.x, (sy - this.vh / 2) / this.zoom + this.y]; }
   toScreen(wx, wy) { return [(wx - this.x) * this.zoom + this.vw / 2, (wy - this.y) * this.zoom + this.vh / 2]; }
   tileAt(sx, sy) { const [wx, wy] = this.toWorld(sx, sy); return [Math.floor(wx / T), Math.floor(wy / T)]; }
+  // A view that frames a box of tiles in the part of the screen the HUD leaves
+  // free: no closer than maxZoom, no further out than the whole-map fit.
+  frameFor(x0, y0, x1, y1, padTop, padBottom, maxZoom) {
+    const availH = Math.max(100, this.vh - padTop - padBottom);
+    const zoom = Math.max(this.fitZoom, Math.min(maxZoom, this.vw / ((x1 - x0) * T), availH / ((y1 - y0) * T)));
+    return { x: (x0 + x1) / 2 * T, y: (y0 + y1) / 2 * T + (padBottom - padTop) / 2 / zoom, zoom };
+  }
+  // Is a box of tiles inside the free part of the screen?
+  shows(x0, y0, x1, y1, padTop, padBottom) {
+    const [ax, ay] = this.toScreen(x0 * T, y0 * T), [bx, by] = this.toScreen(x1 * T, y1 * T);
+    return ax >= 0 && bx <= this.vw && ay >= padTop && by <= this.vh - padBottom;
+  }
+  // userAt: when the player last zoomed or panned (the auto camera backs off)
   zoomAt(sx, sy, factor) {
     const [wx, wy] = this.toWorld(sx, sy);
     this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, this.zoom * factor));
     this.x = wx - (sx - this.vw / 2) / this.zoom;
     this.y = wy - (sy - this.vh / 2) / this.zoom;
-    this.clamp(); this.anim = null;
+    this.clamp(); this.anim = null; this.userAt = performance.now();
   }
-  pan(dsx, dsy) { this.x -= dsx / this.zoom; this.y -= dsy / this.zoom; this.clamp(); this.anim = null; }
+  pan(dsx, dsy) { this.x -= dsx / this.zoom; this.y -= dsy / this.zoom; this.clamp(); this.anim = null; this.userAt = performance.now(); }
   clamp() {
     const m = T * 3;
     this.x = Math.min(this.worldW + m, Math.max(-m, this.x));
