@@ -22,14 +22,14 @@ function setup() {
   };
   const hooks = { gesture() {}, active: () => true, build() {}, tip: t => { if (t) tips.push(t); }, changed() {} };
   const input = createInput({ canvas, cam, sim, getGame: () => g, hooks });
-  // drag through tile points (fractions allowed), 8 moves per leg
-  const drag = pts => {
+  // drag through tile points (fractions allowed), 8 moves per leg (1 = a jump)
+  const drag = (pts, steps = 8) => {
     const at = ([x, y]) => ({ clientX: (x + 0.5) * TILE, clientY: (y + 0.5) * TILE });
     const ev = p => ({ pointerId: 1, pointerType: 'mouse', button: 0, preventDefault() {}, ...at(p) });
     on.pointerdown(ev(pts[0]));
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]];
-      for (let s = 1; s <= 8; s++) on.pointermove(ev([a[0] + (b[0] - a[0]) * s / 8, a[1] + (b[1] - a[1]) * s / 8]));
+      for (let s = 1; s <= steps; s++) on.pointermove(ev([a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps]));
     }
     on.pointerup(ev(pts[pts.length - 1]));
   };
@@ -81,4 +81,25 @@ test('a click on a house lays nothing and shows no tip', () => {
   drag([[3, 6], [3, 6]]);
   assert.equal(g.links.length, 0);
   assert.deepEqual(tips, []);
+});
+
+const touches = (g, t) => g.links.some(l => (l.a[0] === t[0] && l.a[1] === t[1]) || (l.b[0] === t[0] && l.b[1] === t[1]));
+
+test('letting go finishes the road to the tile under the cursor', () => {
+  // a quick flick: one move, released in the near half of a tile (used to stop a tile short)
+  let { g, drag } = setup();
+  drag([[3, 6], [4, 7.6]], 1);           // cursor in tile (4,8), 0.6 tiles past the centre of (4,7)
+  assert.ok(touches(g, [4, 8]), 'flick reaches the release tile');
+  // a drag that locks onto the diagonal, then ends 0.7 tiles off it (the lock neither stepped nor let go)
+  ({ g, drag } = setup());
+  drag([[3, 6], [5, 8]], 2);
+  assert.ok(touches(g, [5, 8]), 'drifting off a locked line still reaches the release tile');
+  // release points all round the house: the road always reaches the tile under the cursor
+  let miss = 0;
+  for (let x = 4; x <= 10; x += 0.5) for (let y = 7; y <= 12; y += 0.5) for (const steps of [1, 8]) {
+    ({ g, drag } = setup());
+    drag([[3, 6], [x, y]], steps);
+    if (!touches(g, [Math.floor(x + 0.5), Math.floor(y + 0.5)])) miss++;
+  }
+  assert.equal(miss, 0);
 });

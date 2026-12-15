@@ -156,7 +156,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     const tr = st.trail || (st.trail = []);
     tr.push([cx, cy]);
     while (tr.length > 2 && Math.hypot(cx - tr[1][0], cy - tr[1][1]) >= HEAD_LEN) tr.shift();
-    if (!st.lock) {
+    if (!st.lock && !st.final) {
       const hx = cx - tr[0][0], hy = cy - tr[0][1];
       if (Math.hypot(hx, hy) >= HEAD_LEN) {
         const n = nearestDir(hx, hy);
@@ -341,9 +341,14 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     const g = getGame(); if (!g) return;
     const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
     if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
-    // A drag into the next tile ends before the stroke has a heading (see
-    // roadAdvance), so nothing was laid yet: lay that one link now.
-    if (st.kind === 'road' && !st.did && Math.max(Math.abs(t[0] - st.last[0]), Math.abs(t[1] - st.last[1])) === 1 && !buildingAt(g, t)) {
+    // Letting go finishes the road to the tile under the cursor. A drag into the
+    // next tile ends before the stroke has a heading, and a stroke only steps
+    // once the cursor is nearly a tile past its end (see roadAdvance), so
+    // without this the road often stopped one tile short of where you let go.
+    // A stroke locked onto a line stalls when the cursor drifts a little off it,
+    // so first drop the lock and walk the road on toward where you let go.
+    if (st.kind === 'road') { st.lock = null; st.final = true; S.stroke = st; roadAdvance(g, t, sx, sy); S.stroke = null; }
+    if (st.kind === 'road' && Math.max(Math.abs(t[0] - st.last[0]), Math.abs(t[1] - st.last[1])) === 1 && !buildingAt(g, t)) {
       if (!tryLink(g, st, t, sx, sy)) showTip(st.failReason, sx, sy);
     }
     if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
