@@ -8,6 +8,8 @@ import { createScreens } from './ui/screens.js';
 import { loadProgress, saveProgress, loadResume, saveResume, clearResume, clearProgress } from './ui/store.js';
 import * as sim from './sim/game.js';
 import { UNLOCK_DAY as T_UNLOCK } from './tuning.js';
+import { createHost, createGuest, hashGame } from './net/session.js';
+import { tabsTransport } from './net/transport.js';
 
 const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
@@ -18,6 +20,38 @@ const { STEP_MS } = sim;
 const cam = new Camera(), renderer = createRenderer(canvas), audio = createAudio();
 const progress = loadProgress();
 let maps = [], run = null, last = performance.now(), hidden = document.hidden, tipPos = null, soundCount = 0;
+
+// ---------- co-op (P-27, groundwork) ----------
+// ?coop=host or ?coop=join (and &room=name) links two tabs of this browser.
+// Every player action goes through `door`: alone it is sim.act; in co-op the
+// session decides when it applies, so every copy of the game stays the same.
+const coopParams = new URLSearchParams(location.search);
+const coopRole = coopParams.get('coop'), coopRoom = coopParams.get('room') || 'local';
+let coop = null;
+const peers = new Map();                          // other players' cursors: id -> { x, y, at }
+const door = { ...sim, act: (g, a) => (coop && run && g === run.game && (coop.role === 'host' || run.guest) ? coop.act(a) : sim.act(g, a)) };
+function setupCoop() {
+  if (coopRole !== 'host' && coopRole !== 'join') return;
+  const transport = tabsTransport(coopRoom);
+  const cursor = (by, x, y) => peers.set(by, { x, y, at: performance.now() });
+  if (coopRole === 'host') {
+    coop = createHost({
+      sim, transport, getGame: () => run && run.game, getMapId: () => run && run.mapId, getSpeed: () => (run ? run.speed : 1),
+      hooks: { applied: () => input.refreshPreview(), speed: (n) => setSpeed(n), cursor, peer: () => hud.tip('A player joined', innerWidth / 2, 90) },
+    });
+  } else {
+    coop = createGuest({
+      sim, transport,
+      hooks: {
+        start: (game, mapId, speed) => { beginRun(game, mapId, { guest: true }); run.speed = speed; },
+        applied: () => input.refreshPreview(),
+        speed: (n) => { if (run) run.speed = n; },
+        nack: (reason) => { if (reason) hud.tip(reason, innerWidth / 2, 90); },
+        cursor,
+      },
+    });
+  }
+}
 
 // ---------- maps ----------
 // The single-file build (index.html) carries the maps in COMMUTE_MAPS; the
@@ -47,14 +81,15 @@ function showMapSelect() {
 }
 
 // ---------- run ----------
-function beginRun(game, mapId, { tutorial = false } = {}) {
+function beginRun(game, mapId, { tutorial = false, guest = false } = {}) {
   const mi = maps.findIndex(m => m.id === mapId);
-  run = { game, mapId, mapIndex: mi, mapName: maps[mi].name, speed: 1, userSpeed: 1, acc: 0, pickOpen: false, overHandled: false, tutorial, lastDay: game.time.day, warnSec: -1 };
+  run = { game, mapId, mapIndex: mi, mapName: maps[mi].name, speed: 1, userSpeed: 1, acc: 0, pickOpen: false, overHandled: false, tutorial, guest, lastDay: game.time.day, warnSec: -1 };
   screens.hideAll(); input.clearHistory(); input.setTool('road'); hud.resetTools();
   cam.setViewport(innerWidth, innerHeight); cam.fit(game.map.w, game.map.h, 70, 90);
   Object.assign(run, { follow: true, refocus: false, camAt: cam.userAt || 0, nh: game.houses.length, nw: game.works.length });
   frameTown(1200);
   renderer.reset(game); audio.resetRun(); hud.show(true); hud.hideTray(false);
+  if (coop && coop.role === 'host') coop.start();
 }
 
 // Auto camera: a run opens on the town, and the view eases out when a new
@@ -86,33 +121,44 @@ function autoCam(g, now) {
   }
 }
 function newGame(mapId) { const m = maps.find(x => x.id === mapId); return sim.createGame(m, (Math.random() * 2 ** 31) | 0); }
-function startMap(id) { beginRun(newGame(id), id, { tutorial: maps[0].id === id && !progress.tutorialDone }); }
+function startMap(id) { if (guestMode()) return; beginRun(newGame(id), id, { tutorial: maps[0].id === id && !progress.tutorialDone }); }
 function continueRun() {
+  if (guestMode()) return;
   const r = loadResume(); if (!r) return;
   try { beginRun(sim.load(r.state), r.mapId); } catch (e) { clearResume(); showMapSelect(); }
 }
+function guestMode() { return !!coop && coop.role === 'guest'; }
 function persistRun() {
-  if (run && !run.game.over && run.game.started) { try { saveResume(run.mapId, sim.serialize(run.game), run.game.time.day); } catch (e) { /* ignore */ } }
+  if (run && !run.guest && !run.game.over && run.game.started) { try { saveResume(run.mapId, sim.serialize(run.game), run.game.time.day); } catch (e) { /* ignore */ } }
 }
 function backToMaps() { persistRun(); showMapSelect(); }
-function restart() { const id = run.mapId; clearResume(); beginRun(newGame(id), id); }
+function restart() { if (guestMode()) return; const id = run.mapId; clearResume(); beginRun(newGame(id), id); }
 
 function openPause() { if (!run || run.game.over || run.game.offer) return; screens.showPause(progress.volume); }
 function closePause() { screens.hide('pause'); }
 
-function setSpeed(n) { if (!run) return; run.speed = n; if (n > 0) run.userSpeed = n; }
+function setSpeed(n) {
+  if (!run) return;
+  if (run.guest) { coop.speed(n); return; }
+  run.speed = n; if (n > 0) run.userSpeed = n;
+  if (coop && coop.role === 'host') coop.speed(n);
+}
 function togglePause() { if (!run) return; setSpeed(run.speed > 0 ? 0 : run.userSpeed || 1); if (run.speed === 0) run.userSpeed = run.userSpeed || 1; }
 
 function unlockNext() {
   const n = maps[run.mapIndex + 1]; if (n && !progress.unlocked.includes(n.id)) { progress.unlocked.push(n.id); saveProgress(progress); }
 }
 function handleOver(g, now) {
-  run.overHandled = true; audio.over(); clearResume();
-  const b = progress.best[run.mapId] || { days: 0, score: 0 };
-  const newBest = g.over.day > b.days || g.over.score > b.score;
-  progress.best[run.mapId] = { days: Math.max(b.days, g.over.day), score: Math.max(b.score, Math.round(g.over.score)) };
-  if (g.over.day >= T_UNLOCK) unlockNext();
-  saveProgress(progress);
+  run.overHandled = true; audio.over();
+  let newBest = false;
+  if (!run.guest) {
+    clearResume();
+    const b = progress.best[run.mapId] || { days: 0, score: 0 };
+    newBest = g.over.day > b.days || g.over.score > b.score;
+    progress.best[run.mapId] = { days: Math.max(b.days, g.over.day), score: Math.max(b.score, Math.round(g.over.score)) };
+    if (g.over.day >= T_UNLOCK) unlockNext();
+    saveProgress(progress);
+  }
   const w = g.works.find(x => x.id === g.over.workId);
   if (w) cam.animateTo((w.x + 1) * T, (w.y + 1) * T, Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1400, 0.5, 0.3);
   const why = w ? `The ${COLOUR_NAMES[w.colour] ? COLOUR_NAMES[w.colour].toLowerCase() : ''} workplace filled up.` : 'A workplace filled up.';
@@ -135,7 +181,7 @@ function handleEvents(g, now) {
     else if (e.type === 'warn') audio.warn(e.level);
     else if (e.type === 'placed') audio.thunk();
     else if (e.type === 'upgrade') renderer.pulse(e.workId, now);
-    else if (e.type === 'day') { if (e.day > T_UNLOCK && run.mapIndex >= 0) unlockNext(); }
+    else if (e.type === 'day') { if (e.day > T_UNLOCK && run.mapIndex >= 0 && !run.guest) unlockNext(); }
   }
 }
 
@@ -145,16 +191,22 @@ function tick(dt, now) {
   else if (!g.offer && run.pickOpen) { run.pickOpen = false; screens.hide('pick'); }
   if (run.tutorial && (g.started || g.links.length)) { run.tutorial = false; progress.tutorialDone = true; saveProgress(progress); }
 
-  let steps = 0;
-  const live = !hidden && !modal && !g.offer && !g.over && g.started && run.speed > 0;
-  if (live) {
-    run.acc = Math.min(run.acc + dt, 250);
-    while (run.acc >= STEP_MS) { run.acc -= STEP_MS; steps += run.speed; }
-    if (steps) {
-      renderer.snapshot(g);
-      for (let i = 0; i < steps; i++) { sim.step(g); if (g.over || g.offer) break; }
-    }
-  } else if (!live) run.acc = 0;
+  let steps = 0, live;
+  if (run.guest) {
+    live = guestSteps(dt);
+    if (run.game !== g) return;          // the host sent a new game; draw it next frame
+  } else {
+    live = !hidden && !modal && !g.offer && !g.over && g.started && run.speed > 0;
+    if (live) {
+      run.acc = Math.min(run.acc + dt, 250);
+      while (run.acc >= STEP_MS) { run.acc -= STEP_MS; steps += run.speed; }
+      if (steps) {
+        renderer.snapshot(g);
+        for (let i = 0; i < steps; i++) { sim.step(g); if (g.over || g.offer) break; }
+      }
+    } else run.acc = 0;
+    if (coop && coop.role === 'host') coop.afterSteps();
+  }
   run.alpha = live ? run.acc / STEP_MS : 1;
   handleEvents(g, now);
   autoCam(g, now);
@@ -169,6 +221,19 @@ function tick(dt, now) {
   if (live && maxRing > 0.75 && sec !== run.warnSec && sec % (maxRing > 0.9 ? 2 : 3) === 0) audio.warn(maxRing > 0.9 ? 2 : 1);
   run.warnSec = sec;
   audio.hum(g.cars.length, !g.over && g.started && !modal);
+}
+
+// A guest runs its copy at the host's speed on its own clock, never past the
+// last step the host reported, and catches up quickly when it falls behind.
+function guestSteps(dt) {
+  const g = run.game, live = !hidden && !g.over && run.speed > 0;
+  let budget = 0;
+  if (live) { run.acc = Math.min(run.acc + dt, 250); while (run.acc >= STEP_MS) { run.acc -= STEP_MS; budget += run.speed; } } else run.acc = 0;
+  const behind = coop.behind();
+  if (behind > 8) budget += Math.min(600, behind - 4);
+  if (budget) renderer.snapshot(g);
+  coop.pump(budget);
+  return live && coop.behind() > 0;
 }
 
 // Pointing at a workplace shows where its commuters come from and how their trips go.
@@ -211,9 +276,21 @@ function hoverHouse(g, h, mx, my) {
   return { kind: 'house', ...fo };
 }
 
+// co-op cursors: send ours ten times a second when it moved; show others', fading after 3 s still
+let cursorSent = 0, cursorLast = '';
+function peerCursors(now) {
+  if (input.hasMouse && now - cursorSent > 100) {
+    const [x, y] = cam.toWorld(input.mouse[0], input.mouse[1]), key = Math.round(x) + ',' + Math.round(y);
+    if (key !== cursorLast) { coop.cursor(Math.round(x), Math.round(y)); cursorLast = key; cursorSent = now; }
+  }
+  const out = [];
+  for (const [id, p] of peers) { const age = now - p.at; if (age > 6000) peers.delete(id); else out.push({ x: p.x, y: p.y, a: age < 3000 ? 1 : 1 - (age - 3000) / 3000 }); }
+  return out;
+}
 function frame(now) {
   const dt = Math.min(100, now - last); last = now;
   cam.update(dt);
+  if (!run && coop && coop.role === 'guest') coop.pump(0);   // the host's game arrives
   if (run) {
     tick(dt, now);
     hud.update(run.game, { speed: run.speed, tool: input.tool });
@@ -223,6 +300,7 @@ function frame(now) {
       game: g, cam, now, alpha: run.alpha, preview: input.preview, drawing: input.drawing, mouse: input.mouse,
       jams: g.started ? sim.jams(g) : null, focus, spot: g.over ? run.spot : null,
       tutorial: run.tutorial && g.houses.length && g.works.length ? { from: doorTile(g.houses[0], false), to: doorTile(g.works[0], true) } : null,
+      peers: coop ? peerCursors(now) : null,
     });
   } else renderer.draw({ game: null, cam, now, alpha: 1 });
   requestAnimationFrame(frame);
@@ -236,7 +314,7 @@ const hud = createHud(ui, {
 });
 const screens = createScreens(ui, {
   startMap, continueRun, backToMaps, restart,
-  pick: i => { if (!run || !run.game.offer) return; const r = sim.act(run.game, { type: 'pick', index: i }); if (r.ok) { handleEvents(run.game, performance.now()); input.refreshPreview(); } },
+  pick: i => { if (!run || !run.game.offer) return; const r = door.act(run.game, { type: 'pick', index: i }); if (r.ok) { handleEvents(run.game, performance.now()); input.refreshPreview(); } },
   resume: closePause,
   volume: v => { progress.volume = v; audio.setVolume(v); saveProgress(progress); },
   retry: () => { restart(); },
@@ -244,7 +322,7 @@ const screens = createScreens(ui, {
   click: () => audio.click(),
 });
 const input = createInput({
-  canvas, cam, sim, getGame: () => run && run.game,
+  canvas, cam, sim: door, getGame: () => run && run.game,
   hooks: {
     gesture: () => audio.unlock(),
     active: () => !!run && !run.game.over && !run.game.offer && !screens.anyModal(),
@@ -293,7 +371,9 @@ if (!maps.length) fatal('No maps found.');
 else {
   // First time ever: drop straight into the first map with the tutorial hand,
   // no map select. After that the game opens on map select.
-  if (!progress.tutorialDone) startMap(maps[0].id); else showMapSelect();
+  setupCoop();
+  if (coop && coop.role === 'guest') { screens.hideAll(); hud.tip('Waiting for the host…', innerWidth / 2, 90); coop.join(); }
+  else if (!progress.tutorialDone) startMap(maps[0].id); else showMapSelect();
   requestAnimationFrame(frame);
 }
-window.__commute = { get run() { return run; }, sim, cam, input, maps, progress, startMap, openPause };
+window.__commute = { get run() { return run; }, get coop() { return coop; }, sim, cam, input, maps, progress, startMap, openPause, hashGame };

@@ -651,6 +651,18 @@ export function createRenderer(canvas) {
     ctx.beginPath(); ctx.roundRect(wx - T * 1.1, wy - T * 1.1, T * 2.2, T * 2.2, 12); ctx.stroke();
     ctx.restore();
   }
+  // Other players' cursors in co-op: a small ring and dot, same size at any zoom.
+  function drawPeers(list) {
+    if (!list || !list.length) return;
+    const k = 1 / (st.zoom || 1);
+    ctx.save(); ctx.strokeStyle = '#9fd8ff'; ctx.fillStyle = '#9fd8ff'; ctx.lineWidth = 2 * k; ctx.shadowColor = '#9fd8ff'; ctx.shadowBlur = 8;
+    for (const p of list) {
+      ctx.globalAlpha = p.a;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 9 * k, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.5 * k, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
   // Where the run was lost: a slow red pulse.
   function drawSpot(spot, now) {
     if (!spot) return;
@@ -685,6 +697,7 @@ export function createRenderer(canvas) {
     drawRingsAndLabels(game, now, z);
     drawSpot(f.spot, now);
     drawPreview(f.preview);
+    drawPeers(f.peers);
     drawTutorial(f.tutorial, now);
     // vignette
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
