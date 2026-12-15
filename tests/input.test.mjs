@@ -1,0 +1,84 @@
+// Road drawing through the real input code, driven by fake pointer events.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as sim from '../src/sim/game.js';
+import { createInput } from '../src/input/input.js';
+import { blankMap, road } from './_util.mjs';
+
+const TILE = 32;
+
+// A canvas stand-in that keeps the handlers, and a camera with world = screen.
+function setup() {
+  const g = sim.createGame(blankMap(20, 14, {
+    start: { house: { x: 3, y: 6, door: [1, 0] }, work: { x: 13, y: 6, door: [-1, 0] } },
+  }), 1, { noOver: true, noSpawn: true });
+  const on = {}, tips = [];
+  const canvas = {
+    style: {}, addEventListener: (type, fn) => { on[type] = fn; },
+    getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {}, releasePointerCapture() {},
+  };
+  const cam = {
+    toWorld: (sx, sy) => [sx, sy], tileAt: (sx, sy) => [Math.floor(sx / TILE), Math.floor(sy / TILE)], pan() {},
+  };
+  const hooks = { gesture() {}, active: () => true, build() {}, tip: t => { if (t) tips.push(t); }, changed() {} };
+  const input = createInput({ canvas, cam, sim, getGame: () => g, hooks });
+  // drag through tile points (fractions allowed), 8 moves per leg
+  const drag = pts => {
+    const at = ([x, y]) => ({ clientX: (x + 0.5) * TILE, clientY: (y + 0.5) * TILE });
+    const ev = p => ({ pointerId: 1, pointerType: 'mouse', button: 0, preventDefault() {}, ...at(p) });
+    on.pointerdown(ev(pts[0]));
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      for (let s = 1; s <= 8; s++) on.pointermove(ev([a[0] + (b[0] - a[0]) * s / 8, a[1] + (b[1] - a[1]) * s / 8]));
+    }
+    on.pointerup(ev(pts[pts.length - 1]));
+  };
+  return { g, input, drag, tips };
+}
+const joined = (g, p, q) => g.links.some(l =>
+  (l.a[0] === p[0] && l.a[1] === p[1] && l.b[0] === q[0] && l.b[1] === q[1]) ||
+  (l.a[0] === q[0] && l.a[1] === q[1] && l.b[0] === p[0] && l.b[1] === p[1]));
+
+test('a drag that starts on a house lays road from its door', () => {
+  const { g, drag } = setup();          // house (3,6), door tile (4,6)
+  drag([[3, 6], [8, 6]]);
+  assert.ok(joined(g, [4, 6], [5, 6]), 'road leaves the door tile');
+  assert.ok(joined(g, [7, 6], [8, 6]), 'and runs to the cursor');
+});
+
+test('a drag pressed at the far edge of a house still leaves by the door', () => {
+  const { g, drag } = setup();
+  drag([[2.55, 6], [8, 6]]);             // pressed near the house's west edge, door is east
+  assert.ok(joined(g, [4, 6], [5, 6]), 'road leaves the door tile');
+  assert.ok(!g.links.some(l => l.a[0] < 4 || l.b[0] < 4), 'no road wraps round the house');
+});
+
+test('a drag that starts on a workplace lays road from its door', () => {
+  const { g, drag } = setup();          // workplace (13..14, 6..7), door tile (12,6)
+  drag([[14, 7], [9, 6]]);
+  assert.ok(joined(g, [12, 6], [11, 6]), 'road leaves the door tile');
+});
+
+test('a drag from a house to a road just past its door joins them', () => {
+  const { g, drag } = setup();
+  road(g, [[5, 6], [6, 7], [7, 8]]);    // a diagonal road ending one tile past the door
+  const links = g.links.length;
+  drag([[3, 6], [5, 6]]);               // release right on the road's end
+  assert.ok(joined(g, [4, 6], [5, 6]), 'door tile joined to the road');
+  assert.equal(g.links.length, links + 1);
+});
+
+test('a drag into the next tile lays one link, and undo takes it back', () => {
+  const { g, drag, input } = setup();
+  drag([[6, 3], [7, 3]]);
+  assert.ok(joined(g, [6, 3], [7, 3]));
+  assert.ok(input.undo());
+  assert.equal(g.links.length, 0);
+});
+
+test('a click on a house lays nothing and shows no tip', () => {
+  const { g, drag, tips } = setup();
+  drag([[3, 6], [3, 6]]);
+  assert.equal(g.links.length, 0);
+  assert.deepEqual(tips, []);
+});

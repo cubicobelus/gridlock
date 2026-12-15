@@ -1,5 +1,7 @@
 // Pointer input: drawing, erasing, tool previews, camera pan and zoom, undo history.
 // hooks: gesture(), active() -> bool, build(kind), tip(text|null, sx, sy), changed()
+import { doorTile } from '../sim/world.js';
+
 const key = t => t[0] + ',' + t[1];
 const sign = Math.sign;
 
@@ -30,10 +32,17 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     for (const r of g.roundabouts) if (Math.abs(r.x - t[0]) <= 1 && Math.abs(r.y - t[1]) <= 1) return [r.x, r.y];
     return null;
   }
-  function buildingAt(g, t) {
-    for (const h of g.houses) if (h.x === t[0] && h.y === t[1]) return true;
-    for (const w of g.works) if (t[0] >= w.x && t[0] < w.x + 2 && t[1] >= w.y && t[1] < w.y + 2) return true;
-    return false;
+  function buildingOn(g, t) {
+    for (const h of g.houses) if (h.x === t[0] && h.y === t[1]) return h;
+    for (const w of g.works) if (t[0] >= w.x && t[0] < w.x + 2 && t[1] >= w.y && t[1] < w.y + 2) return w;
+    return null;
+  }
+  const buildingAt = (g, t) => !!buildingOn(g, t);
+  // A road stroke that starts on a house or workplace starts at its door, the
+  // tile its driveway joins (no road can be laid on the building itself).
+  function roadStart(g, t) {
+    const b = buildingOn(g, t);
+    return b ? doorTile(b) : t;
   }
   function roadCheck(g, t) {
     if (!inMap(g, t)) return { ok: false, reason: 'Out of bounds' };
@@ -79,7 +88,8 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
       return;
     }
     if (tool === 'road') {
-      const res = roadCheck(g, t); S.preview = { tool, cells: [t], ok: res.ok };
+      // hovering a building shows its door, where a stroke started there begins
+      const c = st ? t : roadStart(g, t), res = roadCheck(g, c); S.preview = { tool, cells: [c], ok: res.ok };
       if (!st) showTip(res.ok ? null : res.reason, sx, sy, 0);
     } else if (tool === 'erase') {
       S.preview = { tool, cells: [t], ok: true }; showTip(null);
@@ -137,7 +147,11 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     return true;
   }
   function roadAdvance(g, t, sx, sy) {
-    const st = S.stroke, [wx, wy] = cam.toWorld(sx, sy);
+    const st = S.stroke;
+    // still over the building the stroke started on: wait until the cursor
+    // leaves it, so the road heads from the door to where the cursor goes next
+    if (st.from && !st.did && buildingOn(g, t) === st.from) { st.trail = null; return; }
+    const [wx, wy] = cam.toWorld(sx, sy);
     const cx = wx / 32, cy = wy / 32;                       // cursor in tile units
     const tr = st.trail || (st.trail = []);
     tr.push([cx, cy]);
@@ -293,7 +307,7 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     if (e.button === 2) { S.stroke = { kind: 'erase', last: t, first: true, did: false, id: e.pointerId }; eraseAlong(g, t); return; }
     if (e.button !== 0 && e.pointerType !== 'touch') return;
     const tool = S.tool;
-    if (tool === 'road') S.stroke = { kind: 'road', last: t, tiles: [], did: false, id: e.pointerId };
+    if (tool === 'road') S.stroke = { kind: 'road', last: roadStart(g, t), from: buildingOn(g, t), tiles: [], did: false, id: e.pointerId };
     else if (tool === 'erase') { S.stroke = { kind: 'box', a: t, b: t, id: e.pointerId }; setBoxPreview(g, S.stroke); return; }
     else if (tool === 'light' || tool === 'roundabout' || tool === 'sign') S.stroke = { kind: 'click', t, id: e.pointerId };
     else if (PAINT[tool]) S.stroke = { kind: 'paint', last: t, mode: null, done: [], id: e.pointerId };
@@ -327,6 +341,11 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     const g = getGame(); if (!g) return;
     const [sx, sy] = localPos(e), t = cam.tileAt(sx, sy);
     if (st.kind === 'box') { clearBox(g, st, sx, sy); setPreview(g, t, sx, sy); return; }
+    // A drag into the next tile ends before the stroke has a heading (see
+    // roadAdvance), so nothing was laid yet: lay that one link now.
+    if (st.kind === 'road' && !st.did && Math.max(Math.abs(t[0] - st.last[0]), Math.abs(t[1] - st.last[1])) === 1 && !buildingAt(g, t)) {
+      if (!tryLink(g, st, t, sx, sy)) showTip(st.failReason, sx, sy);
+    }
     if (st.kind === 'road' && st.tiles.length) pushHistory({ type: 'road', tiles: st.tiles });
     else if (st.kind === 'paint') { if (st.done.length) pushHistory({ type: 'paint', undo: st.done }); }
     else if (st.kind === 'click') {
@@ -382,7 +401,8 @@ export function createInput({ canvas, cam, sim, getGame, hooks }) {
     const h = S.history.pop();
     const erase = t => sim.act(g, { type: 'erase', tile: t });
     let res = { ok: true };
-    if (h.type === 'road') { for (const t of [...h.tiles].reverse()) { const r = erase(t); if (!r.ok) res = r; } }
+    // erasing a stroke's last tile also clears its first when that was the only link
+    if (h.type === 'road') { for (const t of [...h.tiles].reverse()) { const r = erase(t); if (!r.ok && r.reason !== 'Nothing to erase') res = r; } }
     else if (h.type === 'bridge') res = h.act.path.length > 2 ? erase(h.act.path[1]) : { ok: false, reason: "Can't undo that, erase it" };
     else if (h.type === 'tunnel') {
       const a = h.act.a, b = h.act.b, dx = sign(b[0] - a[0]), dy = sign(b[1] - a[1]);
