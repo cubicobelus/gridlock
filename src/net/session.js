@@ -5,7 +5,8 @@
 // snapshot of the game when a guest joins or the host starts a new run.
 //
 // Host -> guests, one ordered stream:
-//   start {mapId, state, speed}   load this game (join, new run, or a resync)
+//   start {mapId, state, speed, to?}  load this game (new run; with `to`, only that
+//                                 guest: a join or a resync)
 //   act   {at, by, action}        apply this action now; the copy is at step `at`
 //   tick  {to}                    run the sim up to step `to`
 //   hash  {at, h}                 the host's game hash at step `at`, to catch drift
@@ -42,9 +43,10 @@ export function createHost({ sim, transport, getGame, getMapId, getSpeed, hooks 
   const peers = new Set();
   const send = (m) => transport.send({ ...m, by: id });
   const game = () => getGame();
-  function start() {
+  // the whole game: to one guest that joined or drifted, or to everyone for a new run
+  function start(to) {
     const g = game(); if (!g) return;
-    send({ t: 'start', mapId: getMapId(), state: sim.serialize(g), speed: getSpeed() });
+    send({ t: 'start', to: to || undefined, mapId: getMapId(), state: sim.serialize(g), speed: getSpeed() });
     lastTick = g.time.step; lastHash = g.time.step;
   }
   function apply(action, by) {
@@ -55,7 +57,7 @@ export function createHost({ sim, transport, getGame, getMapId, getSpeed, hooks 
   }
   transport.onMessage((m) => {
     if (!m || m.by === id) return;
-    if (m.t === 'hello') { peers.add(m.by); if (hooks.peer) hooks.peer(m.by); start(); }
+    if (m.t === 'hello') { const isNew = !peers.has(m.by); peers.add(m.by); if (isNew && hooks.peer) hooks.peer(m.by); start(m.by); }
     else if (m.t === 'req') { const r = apply(m.action, m.by); if (!r.ok) send({ t: 'nack', to: m.by, reason: r.reason }); }
     else if (m.t === 'speed') { if (hooks.speed) hooks.speed(m.n); }
     else if (m.t === 'cursor') { if (hooks.cursor) hooks.cursor(m.by, m.x, m.y); send({ t: 'cursor', from: m.by, x: m.x, y: m.y }); }
@@ -70,7 +72,8 @@ export function createHost({ sim, transport, getGame, getMapId, getSpeed, hooks 
       if (s !== lastTick) { send({ t: 'tick', to: s }); lastTick = s; }
       if (s - lastHash >= HASH_EVERY) { send({ t: 'hash', at: s, h: hashGame(g) }); lastHash = s; }
     },
-    start,                       // a new run (or anything that replaced the game): send it whole
+    start: () => start(),        // a new run (or anything that replaced the game): send it whole
+    leave: (by) => { peers.delete(by); },
     speed: (n) => send({ t: 'speed', n }),
     cursor: (x, y) => send({ t: 'cursor', from: id, x, y }),
   };
@@ -89,6 +92,7 @@ export function createGuest({ sim, transport, hooks = {} }) {
     if (m.t === 'nack') { if (m.to === id && hooks.nack) hooks.nack(m.reason); return; }
     if (m.t === 'cursor') { if (m.by === 'host' && m.from !== id && hooks.cursor) hooks.cursor(m.from, m.x, m.y); return; }
     if (m.by !== 'host') return;                       // other guests' requests are for the host
+    if (m.t === 'start' && m.to && m.to !== id) return; // another guest's join
     if (m.t === 'start') queue.length = 0;              // a snapshot replaces everything before it
     if (m.t === 'tick') frontier = Math.max(frontier, m.to);
     queue.push(m);

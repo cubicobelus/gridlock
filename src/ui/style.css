@@ -91,4 +91,14 @@ button{font:inherit;color:inherit}
   .mapcard{width:min(300px,100%)}
 }
 
+/* co-op */
+.room{top:16px;left:50%;transform:translateX(-50%);padding:6px 14px;font-size:13px;color:var(--muted);z-index:4;white-space:nowrap}
+.coop .code{font-size:40px;font-weight:600;letter-spacing:.18em;text-align:center;color:var(--warm);font-variant-numeric:tabular-nums;margin:4px 0}
+.coop p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.coop .msg{color:var(--text);font-size:14px;min-height:20px}
+.coop .msg.bad{color:#ff8a7e}
+.coop .or{text-align:center;color:var(--muted);font-size:13px;margin:6px 0 0}
+.coop input{font:inherit;font-size:18px;letter-spacing:.14em;text-transform:uppercase;text-align:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 12px;width:100%;user-select:text;-webkit-user-select:text}
+.coop input:focus{outline:none;border-color:rgba(255,241,193,.5)}
+.hosting{border-color:rgba(140,200,255,.35)}
 .credit{position:fixed;left:0;right:0;bottom:12px;pointer-events:none;font-size:11px;letter-spacing:.28em;color:var(--muted);opacity:.5;text-align:center}

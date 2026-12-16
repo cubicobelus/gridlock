@@ -121,3 +121,18 @@ test('a refused request comes back as a tip; a guest action shows only once the 
   assert.equal(tips.length, 1);
   settle({ room, state, gs: [guest, g2] });
 });
+
+test('a guest joining mid-run does not reload the guests already playing', () => {
+  const ctx = setup(11, { guests: 1 });
+  const { room, state, host, gs } = ctx;
+  settle(ctx);
+  const first = gs[0].game;
+  for (let i = 0; i < 40; i++) { sim.step(state.game); host.afterSteps(); }
+  const late = createGuest({ sim, transport: room.endpoint() });
+  late.join(); ctx.gs.push(late);
+  settle(ctx);
+  assert.equal(gs[0].game, first, 'the first guest kept its own copy (no snapshot sent to it)');
+  assert.equal(host.peers.size, 2);
+  host.leave([...host.peers][0]);
+  assert.equal(host.peers.size, 1, 'a guest that left is forgotten');
+});

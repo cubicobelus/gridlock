@@ -114,6 +114,16 @@ button{font:inherit;color:inherit}
   .mapcard{width:min(300px,100%)}
 }
 
+/* co-op */
+.room{top:16px;left:50%;transform:translateX(-50%);padding:6px 14px;font-size:13px;color:var(--muted);z-index:4;white-space:nowrap}
+.coop .code{font-size:40px;font-weight:600;letter-spacing:.18em;text-align:center;color:var(--warm);font-variant-numeric:tabular-nums;margin:4px 0}
+.coop p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.coop .msg{color:var(--text);font-size:14px;min-height:20px}
+.coop .msg.bad{color:#ff8a7e}
+.coop .or{text-align:center;color:var(--muted);font-size:13px;margin:6px 0 0}
+.coop input{font:inherit;font-size:18px;letter-spacing:.14em;text-transform:uppercase;text-align:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 12px;width:100%;user-select:text;-webkit-user-select:text}
+.coop input:focus{outline:none;border-color:rgba(255,241,193,.5)}
+.hosting{border-color:rgba(140,200,255,.35)}
 .credit{position:fixed;left:0;right:0;bottom:12px;pointer-events:none;font-size:11px;letter-spacing:.28em;color:var(--muted);opacity:.5;text-align:center}
 
 </style>
@@ -4242,6 +4252,7 @@ const $m15 = (() => {
       <div class="stat"><span class="lbl">Score</span><span class="val" id="score">0</span></div>
     </div>
     <div class="panel tray hidden" id="tray"></div>
+    <div class="panel room hidden" id="room"></div>
     <div class="tip hidden" id="tip"></div>
     <div class="info hidden" id="info"></div>`);
     const $ = id => root.querySelector('#' + id);
@@ -4291,6 +4302,8 @@ const $m15 = (() => {
         infoEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px';
         infoEl.style.top = Math.max(8, Math.min(innerHeight - h - 24, y)) + 'px';
       },
+      // co-op: the room code and who is in (text only), or null to hide
+      room(text) { const el = $('room'); if (!text) { el.classList.add('hidden'); return; } el.textContent = text; el.classList.remove('hidden'); },
       tip(text, x, y) {
         if (!text) { tipEl.classList.add('hidden'); return; }
         tipEl.textContent = text; tipEl.classList.remove('hidden');
@@ -4339,28 +4352,32 @@ const $m16 = (() => {
   // cb: resetProgress startMap(id) continueRun() pick(i) resume() restart() backToMaps() volume(v) retry() click()
   function createScreens(root, cb) {
     const mk = (id, cls = '') => { const d = document.createElement('div'); d.className = 'overlay ' + cls; d.id = id; root.appendChild(d); return d; };
-    const maps = mk('maps'), pick = mk('pick'), pause = mk('pause'), how = mk('how'), over = mk('over', 'clear over');
+    const maps = mk('maps'), pick = mk('pick'), pause = mk('pause'), how = mk('how'), over = mk('over', 'clear over'), coop = mk('coop');
     let howFrom = null;
-    const all = { maps, pick, pause, how, over };
+    const all = { maps, pick, pause, how, over, coop };
     const show = (el, on) => el.classList.toggle('show', on);
     const btn = (el, sel, fn) => el.querySelectorAll(sel).forEach(b => b.addEventListener('click', e => { cb.click(); fn(b, e); }));
 
-    function showMaps(list, progress, resume) {
+    // hosting: { code, players } while this player hosts a co-op room
+    function showMaps(list, progress, resume, hosting) {
       maps.innerHTML = `
-        <div class="ohead"><h1>Gridlock</h1><p>Pick a map</p></div>
+        <div class="ohead"><h1>Gridlock</h1><p>${hosting ? 'Pick a map to play together' : 'Pick a map'}</p></div>
+        ${hosting ? `<div class="cont hosting"><span>Hosting room <b>${esc(hosting.code)}</b> · ${hosting.players === 1 ? '1 friend' : hosting.players + ' friends'} joined</span><button class="btn" id="roombtn">Room</button></div>` : ''}
         ${resume ? `<div class="cont"><span>${esc(resume.name)} · Day ${resume.day}</span><button class="btn main" id="cont">Continue</button></div>` : ''}
         <div class="maps">${list.map((m, i) => `
           <div class="mapcard ${m.locked ? 'locked' : ''}" data-id="${esc(m.id)}">
             <canvas></canvas><h2>${esc(m.name)}</h2><p class="blurb">${esc(m.blurb)}</p>
             <div class="best">${m.locked ? 'Last 25 days on ' + esc(list[i - 1].name) + ' to unlock' : (progress.best[m.id] ? `Best ${progress.best[m.id].days} days · ${fmtNum(progress.best[m.id].score)}` : 'Not played yet')}</div>
           </div>`).join('')}</div>
-        <div class="links"><button id="howlink">How to play</button><button id="resetlink">Reset progress</button></div>
+        <div class="links"><button id="cooplink">Play with a friend</button><button id="howlink">How to play</button><button id="resetlink">Reset progress</button></div>
         <div class="credit">A GAME BY CUBICOBELUS</div>`;
       maps.querySelectorAll('.mapcard').forEach((el, i) => {
         paintPreview(el.querySelector('canvas'), list[i].terrain);
         if (!list[i].locked) el.addEventListener('click', () => { cb.click(); cb.startMap(list[i].id); });
       });
       const c = maps.querySelector('#cont'); if (c) c.addEventListener('click', () => { cb.click(); cb.continueRun(); });
+      maps.querySelector('#cooplink').addEventListener('click', () => { cb.click(); cb.coop(); });
+      const rb = maps.querySelector('#roombtn'); if (rb) rb.addEventListener('click', () => { cb.click(); cb.coop(); });
       maps.querySelector('#howlink').addEventListener('click', () => { cb.click(); showHow('maps'); });
       maps.querySelector('#resetlink').addEventListener('click', () => { if (confirm('Reset all progress? This clears your best scores, unlocked maps and any saved run.')) cb.resetProgress(); });
       show(maps, true);
@@ -4375,14 +4392,15 @@ const $m16 = (() => {
       show(pick, true);
     }
 
-    function showPause(vol) {
+    // guest: a co-op guest can't restart; leaving goes back to its own maps
+    function showPause(vol, guest = false) {
       pause.innerHTML = `<div class="box"><h2>Paused</h2>
         <button class="btn main" data-a="resume">Resume</button>
-        <button class="btn" data-a="restart">Restart</button>
+        ${guest ? '' : '<button class="btn" data-a="restart">Restart</button><button class="btn" data-a="coop">Play with a friend</button>'}
         <button class="btn" data-a="how">How to play</button>
-        <button class="btn" data-a="maps">Back to maps</button>
+        <button class="btn" data-a="maps">${guest ? 'Leave the game' : 'Back to maps'}</button>
         <label class="vol">Volume<input type="range" min="0" max="100" value="${Math.round(vol * 100)}" id="vol"></label></div>`;
-      btn(pause, '[data-a]', b => { const a = b.dataset.a; if (a === 'resume') cb.resume(); else if (a === 'restart') cb.restart(); else if (a === 'how') showHow('pause'); else cb.backToMaps(); });
+      btn(pause, '[data-a]', b => { const a = b.dataset.a; if (a === 'resume') cb.resume(); else if (a === 'restart') cb.restart(); else if (a === 'how') showHow('pause'); else if (a === 'coop') { show(pause, false); cb.coop(); } else cb.backToMaps(); });
       pause.querySelector('#vol').addEventListener('input', e => cb.volume(+e.target.value / 100));
       show(pause, true);
     }
@@ -4403,17 +4421,57 @@ const $m16 = (() => {
         <div class="sc">Score ${fmtNum(info.score)}</div>
         <div class="why">${info.best ? 'New best. ' : ''}${esc(info.why)}</div>
         ${info.cause ? `<div class="cause">${esc(info.cause)}</div>` : ''}
-        <div class="row"><button class="btn main" data-a="retry">Retry</button><button class="btn" data-a="maps">Maps</button></div></div>`;
+        ${info.guest ? '<div class="why">The host can start the next run.</div><div class="row"><button class="btn" data-a="maps">Leave</button></div>'
+          : '<div class="row"><button class="btn main" data-a="retry">Retry</button><button class="btn" data-a="maps">Maps</button></div>'}</div>`;
       btn(over, '[data-a]', b => (b.dataset.a === 'retry' ? cb.retry() : cb.backToMaps()));
       show(over, true);
     }
 
+    // Co-op panel. s.mode: 'menu' (host or join), 'hosting' {code, players, link, ready},
+    // 'joining' {code, waiting}. s.msg (and s.bad) is a status line.
+    function showCoop(s) {
+      const msg = s.msg ? `<div class="msg ${s.bad ? 'bad' : ''}">${esc(s.msg)}</div>` : '<div class="msg"></div>';
+      if (s.mode === 'hosting') {
+        coop.innerHTML = `<div class="box coop"><h2>Your room</h2>
+          <div class="code">${s.ready ? esc(s.code) : '·····'}</div>
+          <p>Send your friend this code, or the invite link. They join from "Play with a friend" on their map screen, any time, even mid-run.</p>
+          ${msg}
+          <button class="btn" data-a="copy" ${s.ready ? '' : 'disabled'}>Copy invite link</button>
+          <div class="row"><button class="btn main" data-a="close">${s.inRun ? 'Back to the game' : 'Pick a map'}</button><button class="btn" data-a="stop">Stop hosting</button></div></div>`;
+      } else if (s.mode === 'joining') {
+        coop.innerHTML = `<div class="box coop"><h2>Joining ${esc(s.code)}</h2>
+          ${msg}
+          <div class="row"><button class="btn" data-a="${s.waiting ? 'stop' : 'menu'}">${s.waiting ? 'Leave' : 'Back'}</button></div></div>`;
+      } else {
+        coop.innerHTML = `<div class="box coop"><h2>Play with a friend</h2>
+          <p>Build one town together over the internet. One of you hosts and picks the map; the other joins with a code.</p>
+          <button class="btn main" data-a="host">Host a game</button>
+          <div class="or">or join with a code</div>
+          <div class="row"><input id="joincode" maxlength="8" placeholder="CODE" autocomplete="off" spellcheck="false" value="${esc(s.code || '')}"><button class="btn" data-a="join">Join</button></div>
+          ${msg}
+          <button class="btn" data-a="close">Back</button></div>`;
+        const inp = coop.querySelector('#joincode');
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { cb.click(); cb.coopJoin(inp.value); } });
+        setTimeout(() => inp.focus(), 50);
+      }
+      btn(coop, '[data-a]', b => {
+        const a = b.dataset.a;
+        if (a === 'host') cb.coopHost();
+        else if (a === 'join') cb.coopJoin(coop.querySelector('#joincode').value);
+        else if (a === 'copy') cb.coopCopy(b);
+        else if (a === 'stop') cb.coopStop();
+        else if (a === 'menu') showCoop({ mode: 'menu', code: s.code });
+        else cb.coopClose();
+      });
+      show(coop, true);
+    }
+
     return {
-      showMaps, showPick, showPause, showHow, showOver,
+      showMaps, showPick, showPause, showHow, showOver, showCoop,
       hide(name) { if (name === 'how') hideHow(); else show(all[name], false); },
       hideAll() { for (const k in all) show(all[k], false); howFrom = null; },
       isOpen(name) { return all[name].classList.contains('show'); },
-      anyModal() { return ['pick', 'pause', 'how'].some(k => all[k].classList.contains('show')); },
+      anyModal() { return ['pick', 'pause', 'how', 'coop'].some(k => all[k].classList.contains('show')); },
     };
   }
   return { paintPreview, createScreens };
@@ -4734,7 +4792,8 @@ const $m20 = (() => {
   // snapshot of the game when a guest joins or the host starts a new run.
   //
   // Host -> guests, one ordered stream:
-  //   start {mapId, state, speed}   load this game (join, new run, or a resync)
+  //   start {mapId, state, speed, to?}  load this game (new run; with `to`, only that
+  //                                 guest: a join or a resync)
   //   act   {at, by, action}        apply this action now; the copy is at step `at`
   //   tick  {to}                    run the sim up to step `to`
   //   hash  {at, h}                 the host's game hash at step `at`, to catch drift
@@ -4771,9 +4830,10 @@ const $m20 = (() => {
     const peers = new Set();
     const send = (m) => transport.send({ ...m, by: id });
     const game = () => getGame();
-    function start() {
+    // the whole game: to one guest that joined or drifted, or to everyone for a new run
+    function start(to) {
       const g = game(); if (!g) return;
-      send({ t: 'start', mapId: getMapId(), state: sim.serialize(g), speed: getSpeed() });
+      send({ t: 'start', to: to || undefined, mapId: getMapId(), state: sim.serialize(g), speed: getSpeed() });
       lastTick = g.time.step; lastHash = g.time.step;
     }
     function apply(action, by) {
@@ -4784,7 +4844,7 @@ const $m20 = (() => {
     }
     transport.onMessage((m) => {
       if (!m || m.by === id) return;
-      if (m.t === 'hello') { peers.add(m.by); if (hooks.peer) hooks.peer(m.by); start(); }
+      if (m.t === 'hello') { const isNew = !peers.has(m.by); peers.add(m.by); if (isNew && hooks.peer) hooks.peer(m.by); start(m.by); }
       else if (m.t === 'req') { const r = apply(m.action, m.by); if (!r.ok) send({ t: 'nack', to: m.by, reason: r.reason }); }
       else if (m.t === 'speed') { if (hooks.speed) hooks.speed(m.n); }
       else if (m.t === 'cursor') { if (hooks.cursor) hooks.cursor(m.by, m.x, m.y); send({ t: 'cursor', from: m.by, x: m.x, y: m.y }); }
@@ -4799,7 +4859,8 @@ const $m20 = (() => {
         if (s !== lastTick) { send({ t: 'tick', to: s }); lastTick = s; }
         if (s - lastHash >= HASH_EVERY) { send({ t: 'hash', at: s, h: hashGame(g) }); lastHash = s; }
       },
-      start,                       // a new run (or anything that replaced the game): send it whole
+      start: () => start(),        // a new run (or anything that replaced the game): send it whole
+      leave: (by) => { peers.delete(by); },
       speed: (n) => send({ t: 'speed', n }),
       cursor: (x, y) => send({ t: 'cursor', from: id, x, y }),
     };
@@ -4818,6 +4879,7 @@ const $m20 = (() => {
       if (m.t === 'nack') { if (m.to === id && hooks.nack) hooks.nack(m.reason); return; }
       if (m.t === 'cursor') { if (m.by === 'host' && m.from !== id && hooks.cursor) hooks.cursor(m.from, m.x, m.y); return; }
       if (m.by !== 'host') return;                       // other guests' requests are for the host
+      if (m.t === 'start' && m.to && m.to !== id) return; // another guest's join
       if (m.t === 'start') queue.length = 0;              // a snapshot replaces everything before it
       if (m.t === 'tick') frontier = Math.max(frontier, m.to);
       queue.push(m);
@@ -4898,6 +4960,198 @@ const $m21 = (() => {
   return { tabsTransport, memoryRoom };
 })();
 
+// ---- src/net/peer.js ----
+const $m22 = (() => {
+  // Two computers over the internet with a room code (P-27, Ethan 2026-12-15:
+  // "room codes would be chill"). The browsers find each other once through
+  // PeerJS's free public matchmaking server, which only passes connection details
+  // along; after that the game talks straight between the browsers on a WebRTC
+  // data channel. This speaks the server's small protocol itself (no library):
+  // a WebSocket that relays OFFER / ANSWER / CANDIDATE messages to a peer id,
+  // in the same message format as the PeerJS library (the server checks it).
+  //
+  // The host registers the id made from its room code; each guest registers a
+  // random id and sends the host an offer. The transports returned here have the
+  // shape session.js expects: { send(msg), onMessage(fn), close() }. Messages
+  // are JSON; long ones (a game snapshot, ~10-150 KB) go in 16 KB pieces, which
+  // an ordered data channel delivers in order.
+
+  const SERVER = 'wss://0.peerjs.com:443/peerjs';
+  const KEY = 'peerjs';
+  // Google's public STUN finds each side's address so the two browsers can link
+  // directly (home Wi-Fi is usually fine). There is no relay (TURN) server: PeerJS's
+  // old public ones no longer resolve (checked 2026-12-15), so a network that blocks
+  // direct links (some school or work Wi-Fi) cannot join. A relay would need an
+  // account with a TURN service.
+  const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const PIECE = 16000;
+  // The server says EXPIRE for a code nobody hosts only some of the time
+  // (checked 2026-12-15: 3 of 6), so a wrong code can also end in this timeout.
+  const CONNECT_MS = 12000;
+
+  // Room codes: 5 letters and digits, none that look alike (no 0/O, 1/I/L).
+  const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const newCode = (n = 5) => Array.from({ length: n }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
+  const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const hostId = (code) => 'gridlock-room-' + code.toLowerCase();
+  const rand = () => Math.random().toString(36).slice(2, 10);
+
+  // The matchmaking socket. Calls on(type, msg) for OPEN, ID-TAKEN, ERROR,
+  // OFFER, ANSWER, CANDIDATE, EXPIRE and LEAVE, and on('CLOSED') when it drops.
+  // The same id and token reconnect to a dropped registration.
+  function signal(id, token, on, opts = {}) {
+    const ws = new (opts.WebSocket || WebSocket)(`${opts.server || SERVER}?key=${KEY}&id=${encodeURIComponent(id)}&token=${token}&version=1.5.4`);
+    let beat = 0, closed = false;
+    ws.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (m.type === 'OPEN') beat = setInterval(() => { if (ws.readyState === 1) ws.send('{"type":"HEARTBEAT"}'); }, 5000);
+      on(m.type, m);
+    };
+    const end = () => { if (closed) return; closed = true; clearInterval(beat); on('CLOSED', {}); };
+    ws.onclose = end;
+    ws.onerror = end;
+    return {
+      send(type, dst, payload) { if (ws.readyState === 1) ws.send(JSON.stringify({ type, dst, payload })); },
+      close() { closed = true; clearInterval(beat); try { ws.close(); } catch (err) { /* already closed */ } },
+    };
+  }
+
+  // One data channel, with long messages cut into pieces and joined again.
+  function wire(dc, deliver) {
+    let parts = null;
+    dc.onmessage = (e) => {
+      const s = String(e.data);
+      let text = s;
+      if (parts) { parts.got.push(s); if (parts.got.length < parts.n) return; text = parts.got.join(''); parts = null; }
+      else if (s.charCodeAt(0) === 0x7e) {        // "~n~" starts a message of n pieces (JSON never starts with ~)
+        parts = { n: +s.slice(1, s.indexOf('~', 1)), got: [] };
+        return;
+      }
+      let m; try { m = JSON.parse(text); } catch (err) { return; }
+      deliver(m);
+    };
+    return (m) => {
+      if (dc.readyState !== 'open') return false;
+      const s = JSON.stringify(m);
+      if (s.length <= PIECE) { dc.send(s); return true; }
+      const n = Math.ceil(s.length / PIECE);
+      dc.send('~' + n + '~');
+      for (let i = 0; i < n; i++) dc.send(s.slice(i * PIECE, (i + 1) * PIECE));
+      return true;
+    };
+  }
+
+  // Host a room. status(kind, info): 'open' (registered; info.code), 'taken'
+  // (code in use: host again with another), 'join' (info.by), 'leave' (info.by),
+  // 'error' (info.reason), 'lost' (matchmaking dropped and did not come back:
+  // nobody new can join; players already in stay). A drop retries a few times.
+  function hostRoom(code, status, opts = {}) {
+    let fn = null, sig = null, dead = false, retries = 0, retryAt = 0;
+    const token = rand();
+    const conns = new Map();                      // connection id -> { pc, send, by, open, wait: [] }
+    const drop = (cid) => {
+      const c = conns.get(cid); if (!c) return;
+      conns.delete(cid); try { c.pc.close(); } catch (err) { /* closed */ }
+      if (c.open) status('leave', { by: c.by });
+    };
+    async function offer(src, p) {
+      const pc = new RTCPeerConnection({ iceServers: opts.ice || ICE, iceTransportPolicy: opts.relayOnly ? 'relay' : 'all' });
+      const c = { pc, send: null, by: null, open: false, wait: [] };
+      conns.set(p.cid, c);
+      pc.onicecandidate = (e) => { if (e.candidate) sig.send('CANDIDATE', src, { type: 'data', connectionId: p.cid, candidate: e.candidate.toJSON() }); };
+      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') drop(p.cid); };
+      pc.ondatachannel = (e) => {
+        const dc = e.channel;
+        c.send = wire(dc, (m) => {
+          if (!c.by && m && m.by) { c.by = m.by; c.open = true; status('join', { by: c.by }); }
+          if (fn) fn(m);
+        });
+        dc.onclose = () => drop(p.cid);
+      };
+      try {
+        await pc.setRemoteDescription({ type: 'offer', sdp: p.sdp });
+        for (const cand of c.wait) await pc.addIceCandidate(cand).catch(() => {});
+        c.wait = null;
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        sig.send('ANSWER', src, { type: 'data', connectionId: p.cid, sdp: { type: 'answer', sdp: ans.sdp }, browser: 'chrome' });
+      } catch (err) { drop(p.cid); }
+    }
+    const onSignal = (type, m) => {
+      if (dead) return;
+      const p = m.payload || {};
+      if (type === 'OPEN') { retries = 0; status('open', { code }); }
+      else if (type === 'ID-TAKEN') { dead = true; sig.close(); status('taken', {}); }
+      else if (type === 'ERROR') status('error', { reason: (p && p.msg) || 'Matchmaking error' });
+      else if (type === 'OFFER' && p.connectionId && p.sdp) offer(m.src, { cid: p.connectionId, sdp: p.sdp.sdp });
+      else if (type === 'CANDIDATE' && p.connectionId) {
+        const c = conns.get(p.connectionId); if (!c) return;
+        if (c.wait) c.wait.push(p.candidate); else c.pc.addIceCandidate(p.candidate).catch(() => {});
+      } else if (type === 'CLOSED') {
+        if (retries >= 5) { status('lost', {}); return; }
+        retries++;
+        retryAt = setTimeout(() => { if (!dead) sig = signal(hostId(code), token, onSignal, opts); }, 1500 * retries);
+      }
+    };
+    sig = signal(hostId(code), token, onSignal, opts);
+    return {
+      code,
+      send(m) { for (const c of conns.values()) if (c.send) c.send(m); },
+      onMessage(f) { fn = f; },
+      close() { dead = true; clearTimeout(retryAt); sig.close(); for (const cid of [...conns.keys()]) { const c = conns.get(cid); conns.delete(cid); try { c.pc.close(); } catch (err) { /* closed */ } } },
+      get players() { return [...conns.values()].filter(c => c.open).length; },
+    };
+  }
+
+  // Join a room by its code. status(kind, info): 'connecting', 'open' (talking to
+  // the host), 'nohost' (no room with that code), 'failed' (could not connect),
+  // 'closed' (the host left or the link dropped).
+  function joinRoom(code, status, opts = {}) {
+    let fn = null, sig = null, pc = null, send = null, done = false, opened = false;
+    const cid = 'dc_' + rand(), queue = [];
+    let wait = [];
+    const finish = (kind) => {
+      if (done) return; done = true;
+      clearTimeout(timer); if (sig) sig.close(); try { if (pc) pc.close(); } catch (err) { /* closed */ }
+      status(kind, {});
+    };
+    const timer = setTimeout(() => { if (!opened) finish('failed'); }, opts.timeout || CONNECT_MS);
+    status('connecting', {});
+    sig = signal('gridlock-guest-' + rand(), rand(), async (type, m) => {
+      if (done) return;
+      const p = m.payload || {};
+      if (type === 'OPEN') {
+        pc = new RTCPeerConnection({ iceServers: opts.ice || ICE, iceTransportPolicy: opts.relayOnly ? 'relay' : 'all' });
+        const dc = pc.createDataChannel('gridlock', { ordered: true });
+        send = wire(dc, (msg) => { if (fn) fn(msg); });
+        dc.onopen = () => { opened = true; clearTimeout(timer); sig.close(); for (const q of queue.splice(0)) send(q); status('open', {}); };
+        dc.onclose = () => { if (opened) finish('closed'); };
+        pc.onicecandidate = (e) => { if (e.candidate) sig.send('CANDIDATE', hostId(code), { type: 'data', connectionId: cid, candidate: e.candidate.toJSON() }); };
+        pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(opened ? 'closed' : 'failed'); };
+        const o = await pc.createOffer();
+        await pc.setLocalDescription(o);
+        sig.send('OFFER', hostId(code), { type: 'data', connectionId: cid, label: cid, serialization: 'json', reliable: true, sdp: { type: 'offer', sdp: o.sdp }, browser: 'chrome' });
+      } else if (type === 'ANSWER' && p.connectionId === cid) {
+        await pc.setRemoteDescription({ type: 'answer', sdp: p.sdp.sdp });
+        for (const cand of wait) await pc.addIceCandidate(cand).catch(() => {});
+        wait = null;
+      } else if (type === 'CANDIDATE' && p.connectionId === cid) {
+        if (wait) wait.push(p.candidate); else pc.addIceCandidate(p.candidate).catch(() => {});
+      } else if (type === 'EXPIRE' || type === 'ID-TAKEN' || type === 'ERROR') {
+        if (!opened) finish(type === 'EXPIRE' ? 'nohost' : 'failed');
+      } else if (type === 'CLOSED') {
+        if (!opened) finish('failed');
+      }
+    }, opts);
+    return {
+      send(m) { if (opened && send) send(m); else queue.push(m); },
+      onMessage(f) { fn = f; },
+      close() { finish('left'); },
+    };
+  }
+  return { ICE, newCode, cleanCode, wire, hostRoom, joinRoom };
+})();
+
 // ---- src/main.js ----
 (async () => {
   const { Camera } = $m1;
@@ -4912,6 +5166,7 @@ const $m21 = (() => {
   const { UNLOCK_DAY: T_UNLOCK } = $m2;
   const { createHost, createGuest, hashGame } = $m20;
   const { tabsTransport } = $m21;
+  const { hostRoom, joinRoom, newCode, cleanCode } = $m22;
 
   const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
@@ -4923,36 +5178,113 @@ const $m21 = (() => {
   const progress = loadProgress();
   let maps = [], run = null, last = performance.now(), hidden = document.hidden, tipPos = null, soundCount = 0;
 
-  // ---------- co-op (P-27, groundwork) ----------
-  // ?coop=host or ?coop=join (and &room=name) links two tabs of this browser.
+  // ---------- co-op (P-27) ----------
+  // Room codes over the internet (net/peer.js: one player hosts, friends join
+  // with the code or a ?join=CODE link). For trying it on one computer,
+  // ?coop=host and ?coop=join (and &room=name) link two tabs of this browser.
   // Every player action goes through `door`: alone it is sim.act; in co-op the
   // session decides when it applies, so every copy of the game stays the same.
   const coopParams = new URLSearchParams(location.search);
-  const coopRole = coopParams.get('coop'), coopRoom = coopParams.get('room') || 'local';
-  let coop = null;
+  const coopRole = coopParams.get('coop'), coopRoom = coopParams.get('room') || 'local', joinParam = cleanCode(coopParams.get('join'));
+  let coop = null, link = null, coopView = null;   // link: { kind: 'room' | 'tabs', code, transport, ready }
   const peers = new Map();                          // other players' cursors: id -> { x, y, at }
   const door = { ...sim, act: (g, a) => (coop && run && g === run.game && (coop.role === 'host' || run.guest) ? coop.act(a) : sim.act(g, a)) };
-  function setupCoop() {
-    if (coopRole !== 'host' && coopRole !== 'join') return;
+  const cursorHook = (by, x, y) => peers.set(by, { x, y, at: performance.now() });
+  const tipTop = (t) => hud.tip(t, innerWidth / 2, 90);
+
+  function makeHost(transport) {
+    coop = createHost({
+      sim, transport, getGame: () => run && run.game, getMapId: () => run && run.mapId, getSpeed: () => (run ? run.speed : 1),
+      hooks: { applied: () => input.refreshPreview(), speed: (n) => setSpeed(n), cursor: cursorHook, peer: () => { tipTop('A friend joined'); refreshCoop(); } },
+    });
+  }
+  function makeGuest(transport) {
+    coop = createGuest({
+      sim, transport,
+      hooks: {
+        start: (game, mapId, speed) => { coopView = null; beginRun(game, mapId, { guest: true }); run.speed = speed; roomBadge(); },
+        applied: () => input.refreshPreview(),
+        speed: (n) => { if (run) run.speed = n; },
+        nack: (reason) => { if (reason) tipTop(reason); },
+        cursor: cursorHook,
+      },
+    });
+  }
+  function setupTabs() {
+    if (coopRole !== 'host' && coopRole !== 'join') return false;
     const transport = tabsTransport(coopRoom);
-    const cursor = (by, x, y) => peers.set(by, { x, y, at: performance.now() });
-    if (coopRole === 'host') {
-      coop = createHost({
-        sim, transport, getGame: () => run && run.game, getMapId: () => run && run.mapId, getSpeed: () => (run ? run.speed : 1),
-        hooks: { applied: () => input.refreshPreview(), speed: (n) => setSpeed(n), cursor, peer: () => hud.tip('A player joined', innerWidth / 2, 90) },
-      });
-    } else {
-      coop = createGuest({
-        sim, transport,
-        hooks: {
-          start: (game, mapId, speed) => { beginRun(game, mapId, { guest: true }); run.speed = speed; },
-          applied: () => input.refreshPreview(),
-          speed: (n) => { if (run) run.speed = n; },
-          nack: (reason) => { if (reason) hud.tip(reason, innerWidth / 2, 90); },
-          cursor,
-        },
-      });
-    }
+    link = { kind: 'tabs', code: coopRoom, transport, ready: true };
+    if (coopRole === 'host') makeHost(transport); else makeGuest(transport);
+    return true;
+  }
+  // Close the link. A guest's copy of the game goes with it.
+  function leaveCoop() {
+    if (link) { const t = link.transport; link = null; try { t.close(); } catch (e) { /* already closed */ } }
+    const wasGuest = !!(run && run.guest);
+    coop = null; peers.clear(); hud.room(null);
+    if (wasGuest) run = null;
+  }
+  function coopPanel(s) { coopView = s; screens.showCoop(s); }
+  function friends() { return coop && coop.role === 'host' ? coop.peers.size : 0; }
+  function roomBadge() {
+    if (!link || !run) { hud.room(null); return; }
+    if (coop.role === 'host') hud.room(`Room ${link.code} · ${friends() ? (friends() + 1) + ' players' : 'waiting for a friend'}`);
+    else hud.room(`Room ${link.code} · playing with the host`);
+  }
+  // someone joined or left, or the link changed: update whatever shows it
+  function refreshCoop(msg, bad) {
+    roomBadge();
+    if (coopView && coopView.mode === 'hosting' && link) {
+      const n = friends();
+      coopPanel({ ...coopView, ready: link.ready, msg: msg || (n ? (n === 1 ? '1 friend joined.' : n + ' friends joined.') + (run ? '' : ' Pick a map to start.') : 'Waiting for your friend…'), bad: !!bad });
+    } else if (!run && screens.isOpen('maps')) showMapSelect();
+  }
+  function hostRoomStart(tries = 0) {
+    leaveCoop();
+    const code = newCode();
+    const transport = hostRoom(code, (kind, info) => {
+      if (!link || link.transport !== transport) return;
+      if (kind === 'open') { link.ready = true; refreshCoop(); }
+      else if (kind === 'taken') { if (tries < 3) hostRoomStart(tries + 1); else { leaveCoop(); coopPanel({ mode: 'menu', msg: 'Could not get a room code. Try again.', bad: true }); } }
+      else if (kind === 'lost') { link.lost = true; refreshCoop('Lost the matchmaking server: friends already in can stay, nobody new can join.', true); }
+      else if (kind === 'error') refreshCoop(info.reason, true);
+      else if (kind === 'leave') { if (coop) coop.leave(info.by); tipTop('A friend left'); refreshCoop(); }
+    });
+    link = { kind: 'room', code, transport, ready: false };
+    makeHost(transport);
+    coopPanel({ mode: 'hosting', code, ready: false, inRun: !!run, msg: 'Getting a room code…' });
+    if (run) coop.start();
+  }
+  function joinRoomStart(raw) {
+    const code = cleanCode(raw);
+    if (code.length < 4) { coopPanel({ mode: 'menu', code, msg: 'Type the code your friend sent you.', bad: true }); return; }
+    if (run && !run.guest) { persistRun(); showMapSelect(); }
+    leaveCoop();
+    const transport = joinRoom(code, (kind) => {
+      if (!link || link.transport !== transport) return;
+      if (kind === 'connecting') coopPanel({ mode: 'joining', code, msg: 'Connecting…' });
+      else if (kind === 'open') { link.ready = true; if (!run) coopPanel({ mode: 'joining', code, waiting: true, msg: 'Connected. Waiting for the host to pick a map…' }); }
+      else if (kind === 'nohost') { leaveCoop(); coopPanel({ mode: 'menu', code, msg: `No game with the code ${code}. Check it with your friend.`, bad: true }); }
+      else if (kind === 'failed') { leaveCoop(); coopPanel({ mode: 'menu', code, msg: `Could not reach a game with the code ${code}. Check the code with your friend and try again; some school or work networks block it.`, bad: true }); }
+      else if (kind === 'closed') { leaveCoop(); showMapSelect(); coopPanel({ mode: 'menu', code, msg: 'The host left the game.', bad: true }); }
+    });
+    link = { kind: 'room', code, transport, ready: false };
+    makeGuest(transport);
+    coop.join();                                    // waits in the link until it opens
+  }
+  function openCoop() {
+    if (link && coop && coop.role === 'host') coopPanel({ mode: 'hosting', code: link.code, ready: link.ready, inRun: !!run });
+    else if (link) coopPanel({ mode: 'joining', code: link.code, waiting: link.ready, msg: link.ready ? 'Connected. Waiting for the host to pick a map…' : 'Connecting…' });
+    else coopPanel({ mode: 'menu' });
+    if (coopView && coopView.mode === 'hosting') refreshCoop();
+  }
+  function closeCoop() { coopView = null; screens.hide('coop'); if (!run) showMapSelect(); }
+  function stopCoop() { const guestRun = !!(run && run.guest); leaveCoop(); coopView = null; screens.hide('coop'); if (!run || guestRun) showMapSelect(); }
+  function copyInvite(btn) {
+    if (!link) return;
+    const url = location.origin + location.pathname + '?join=' + link.code;
+    const done = (ok) => { btn.textContent = ok ? 'Copied' : 'Copy failed'; if (!ok && coopView) refreshCoop(url); };
+    try { navigator.clipboard.writeText(url).then(() => done(true), () => done(false)); } catch (e) { done(false); }
   }
 
   // ---------- maps ----------
@@ -4979,7 +5311,7 @@ const $m21 = (() => {
   }
   function showMapSelect() {
     run = null; renderer.reset(null); hud.show(false); screens.hideAll(); input.cancel(); hud.tip(null);
-    screens.showMaps(mapList(), progress, resumeInfo());
+    screens.showMaps(mapList(), progress, resumeInfo(), coop && coop.role === 'host' && link ? { code: link.code, players: friends() } : null);
   }
 
   // ---------- run ----------
@@ -4992,6 +5324,7 @@ const $m21 = (() => {
     frameTown(1200);
     renderer.reset(game); audio.resetRun(); hud.show(true); hud.hideTray(false);
     if (coop && coop.role === 'host') coop.start();
+    roomBadge();
   }
 
   // Auto camera: a run opens on the town, and the view eases out when a new
@@ -5033,10 +5366,15 @@ const $m21 = (() => {
   function persistRun() {
     if (run && !run.guest && !run.game.over && run.game.started) { try { saveResume(run.mapId, sim.serialize(run.game), run.game.time.day); } catch (e) { /* ignore */ } }
   }
-  function backToMaps() { persistRun(); showMapSelect(); }
+  function backToMaps() {
+    if (run && run.guest) { leaveCoop(); showMapSelect(); return; }   // a guest leaves the game
+    persistRun();
+    if (coop && coop.role === 'host') coop.speed(0);                  // friends' copies wait, paused
+    showMapSelect();
+  }
   function restart() { if (guestMode()) return; const id = run.mapId; clearResume(); beginRun(newGame(id), id); }
 
-  function openPause() { if (!run || run.game.over || run.game.offer) return; screens.showPause(progress.volume); }
+  function openPause() { if (!run || run.game.over || run.game.offer) return; screens.showPause(progress.volume, !!run.guest); }
   function closePause() { screens.hide('pause'); }
 
   function setSpeed(n) {
@@ -5072,7 +5410,7 @@ const $m21 = (() => {
       const span = Math.max(Math.abs(sx - wx) / (innerWidth * .6), Math.abs(sy - wy) / (innerHeight * .5), 1e-3);
       cam.animateTo((sx + wx) / 2, (sy + wy) / 2, Math.min(Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1 / span), 1400, 0.5, 0.3);
     }
-    run.overInfo = { days: g.over.day, score: g.over.score, why, cause: cause.text, best: newBest };
+    run.overInfo = { days: g.over.day, score: g.over.score, why, cause: cause.text, best: newBest, guest: !!run.guest };
     run.overAt = now + 1500;
   }
 
@@ -5220,6 +5558,7 @@ const $m21 = (() => {
   });
   const screens = createScreens(ui, {
     startMap, continueRun, backToMaps, restart,
+    coop: openCoop, coopHost: () => hostRoomStart(), coopJoin: (c) => joinRoomStart(c), coopClose: closeCoop, coopStop: stopCoop, coopCopy: copyInvite,
     pick: i => { if (!run || !run.game.offer) return; const r = door.act(run.game, { type: 'pick', index: i }); if (r.ok) { handleEvents(run.game, performance.now()); input.refreshPreview(); } },
     resume: closePause,
     volume: v => { progress.volume = v; audio.setVolume(v); saveProgress(progress); },
@@ -5277,12 +5616,15 @@ const $m21 = (() => {
   else {
     // First time ever: drop straight into the first map with the tutorial hand,
     // no map select. After that the game opens on map select.
-    setupCoop();
-    if (coop && coop.role === 'guest') { screens.hideAll(); hud.tip('Waiting for the host…', innerWidth / 2, 90); coop.join(); }
-    else if (!progress.tutorialDone) startMap(maps[0].id); else showMapSelect();
+    if (joinParam) {                                                        // an invite link
+      history.replaceState(null, '', location.pathname);                    // a later reload starts fresh
+      showMapSelect(); joinRoomStart(joinParam);
+    }
+    else if (setupTabs() && coop.role === 'guest') { screens.hideAll(); tipTop('Waiting for the host…'); coop.join(); }
+    else if (!progress.tutorialDone && !coop) startMap(maps[0].id); else showMapSelect();
     requestAnimationFrame(frame);
   }
-  window.__commute = { get run() { return run; }, get coop() { return coop; }, sim, cam, input, maps, progress, startMap, openPause, hashGame };
+  window.__commute = { get run() { return run; }, get coop() { return coop; }, get link() { return link; }, hostRoomStart, joinRoomStart, leaveCoop, sim, cam, input, maps, progress, startMap, openPause, hashGame };
 })().catch((e) => { console.error(e); });
 </script>
 <div id="phoneNotice" style="display:none;position:fixed;inset:0;z-index:99999;place-items:center;background:rgba(6,8,16,.82);padding:24px;font:16px/1.5 Outfit,system-ui,sans-serif;color:#e8ebf7;text-align:center">

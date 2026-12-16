@@ -21,6 +21,7 @@ export function createHud(root, h) {
     <div class="stat"><span class="lbl">Score</span><span class="val" id="score">0</span></div>
   </div>
   <div class="panel tray hidden" id="tray"></div>
+  <div class="panel room hidden" id="room"></div>
   <div class="tip hidden" id="tip"></div>
   <div class="info hidden" id="info"></div>`);
   const $ = id => root.querySelector('#' + id);
@@ -70,6 +71,8 @@ export function createHud(root, h) {
       infoEl.style.left = Math.max(8, Math.min(innerWidth - w - 24, x)) + 'px';
       infoEl.style.top = Math.max(8, Math.min(innerHeight - h - 24, y)) + 'px';
     },
+    // co-op: the room code and who is in (text only), or null to hide
+    room(text) { const el = $('room'); if (!text) { el.classList.add('hidden'); return; } el.textContent = text; el.classList.remove('hidden'); },
     tip(text, x, y) {
       if (!text) { tipEl.classList.add('hidden'); return; }
       tipEl.textContent = text; tipEl.classList.remove('hidden');

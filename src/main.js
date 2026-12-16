@@ -10,6 +10,7 @@ import * as sim from './sim/game.js';
 import { UNLOCK_DAY as T_UNLOCK } from './tuning.js';
 import { createHost, createGuest, hashGame } from './net/session.js';
 import { tabsTransport } from './net/transport.js';
+import { hostRoom, joinRoom, newCode, cleanCode } from './net/peer.js';
 
 const ui = document.getElementById('ui'), canvas = document.getElementById('c');
 
@@ -21,36 +22,113 @@ const cam = new Camera(), renderer = createRenderer(canvas), audio = createAudio
 const progress = loadProgress();
 let maps = [], run = null, last = performance.now(), hidden = document.hidden, tipPos = null, soundCount = 0;
 
-// ---------- co-op (P-27, groundwork) ----------
-// ?coop=host or ?coop=join (and &room=name) links two tabs of this browser.
+// ---------- co-op (P-27) ----------
+// Room codes over the internet (net/peer.js: one player hosts, friends join
+// with the code or a ?join=CODE link). For trying it on one computer,
+// ?coop=host and ?coop=join (and &room=name) link two tabs of this browser.
 // Every player action goes through `door`: alone it is sim.act; in co-op the
 // session decides when it applies, so every copy of the game stays the same.
 const coopParams = new URLSearchParams(location.search);
-const coopRole = coopParams.get('coop'), coopRoom = coopParams.get('room') || 'local';
-let coop = null;
+const coopRole = coopParams.get('coop'), coopRoom = coopParams.get('room') || 'local', joinParam = cleanCode(coopParams.get('join'));
+let coop = null, link = null, coopView = null;   // link: { kind: 'room' | 'tabs', code, transport, ready }
 const peers = new Map();                          // other players' cursors: id -> { x, y, at }
 const door = { ...sim, act: (g, a) => (coop && run && g === run.game && (coop.role === 'host' || run.guest) ? coop.act(a) : sim.act(g, a)) };
-function setupCoop() {
-  if (coopRole !== 'host' && coopRole !== 'join') return;
+const cursorHook = (by, x, y) => peers.set(by, { x, y, at: performance.now() });
+const tipTop = (t) => hud.tip(t, innerWidth / 2, 90);
+
+function makeHost(transport) {
+  coop = createHost({
+    sim, transport, getGame: () => run && run.game, getMapId: () => run && run.mapId, getSpeed: () => (run ? run.speed : 1),
+    hooks: { applied: () => input.refreshPreview(), speed: (n) => setSpeed(n), cursor: cursorHook, peer: () => { tipTop('A friend joined'); refreshCoop(); } },
+  });
+}
+function makeGuest(transport) {
+  coop = createGuest({
+    sim, transport,
+    hooks: {
+      start: (game, mapId, speed) => { coopView = null; beginRun(game, mapId, { guest: true }); run.speed = speed; roomBadge(); },
+      applied: () => input.refreshPreview(),
+      speed: (n) => { if (run) run.speed = n; },
+      nack: (reason) => { if (reason) tipTop(reason); },
+      cursor: cursorHook,
+    },
+  });
+}
+function setupTabs() {
+  if (coopRole !== 'host' && coopRole !== 'join') return false;
   const transport = tabsTransport(coopRoom);
-  const cursor = (by, x, y) => peers.set(by, { x, y, at: performance.now() });
-  if (coopRole === 'host') {
-    coop = createHost({
-      sim, transport, getGame: () => run && run.game, getMapId: () => run && run.mapId, getSpeed: () => (run ? run.speed : 1),
-      hooks: { applied: () => input.refreshPreview(), speed: (n) => setSpeed(n), cursor, peer: () => hud.tip('A player joined', innerWidth / 2, 90) },
-    });
-  } else {
-    coop = createGuest({
-      sim, transport,
-      hooks: {
-        start: (game, mapId, speed) => { beginRun(game, mapId, { guest: true }); run.speed = speed; },
-        applied: () => input.refreshPreview(),
-        speed: (n) => { if (run) run.speed = n; },
-        nack: (reason) => { if (reason) hud.tip(reason, innerWidth / 2, 90); },
-        cursor,
-      },
-    });
-  }
+  link = { kind: 'tabs', code: coopRoom, transport, ready: true };
+  if (coopRole === 'host') makeHost(transport); else makeGuest(transport);
+  return true;
+}
+// Close the link. A guest's copy of the game goes with it.
+function leaveCoop() {
+  if (link) { const t = link.transport; link = null; try { t.close(); } catch (e) { /* already closed */ } }
+  const wasGuest = !!(run && run.guest);
+  coop = null; peers.clear(); hud.room(null);
+  if (wasGuest) run = null;
+}
+function coopPanel(s) { coopView = s; screens.showCoop(s); }
+function friends() { return coop && coop.role === 'host' ? coop.peers.size : 0; }
+function roomBadge() {
+  if (!link || !run) { hud.room(null); return; }
+  if (coop.role === 'host') hud.room(`Room ${link.code} · ${friends() ? (friends() + 1) + ' players' : 'waiting for a friend'}`);
+  else hud.room(`Room ${link.code} · playing with the host`);
+}
+// someone joined or left, or the link changed: update whatever shows it
+function refreshCoop(msg, bad) {
+  roomBadge();
+  if (coopView && coopView.mode === 'hosting' && link) {
+    const n = friends();
+    coopPanel({ ...coopView, ready: link.ready, msg: msg || (n ? (n === 1 ? '1 friend joined.' : n + ' friends joined.') + (run ? '' : ' Pick a map to start.') : 'Waiting for your friend…'), bad: !!bad });
+  } else if (!run && screens.isOpen('maps')) showMapSelect();
+}
+function hostRoomStart(tries = 0) {
+  leaveCoop();
+  const code = newCode();
+  const transport = hostRoom(code, (kind, info) => {
+    if (!link || link.transport !== transport) return;
+    if (kind === 'open') { link.ready = true; refreshCoop(); }
+    else if (kind === 'taken') { if (tries < 3) hostRoomStart(tries + 1); else { leaveCoop(); coopPanel({ mode: 'menu', msg: 'Could not get a room code. Try again.', bad: true }); } }
+    else if (kind === 'lost') { link.lost = true; refreshCoop('Lost the matchmaking server: friends already in can stay, nobody new can join.', true); }
+    else if (kind === 'error') refreshCoop(info.reason, true);
+    else if (kind === 'leave') { if (coop) coop.leave(info.by); tipTop('A friend left'); refreshCoop(); }
+  });
+  link = { kind: 'room', code, transport, ready: false };
+  makeHost(transport);
+  coopPanel({ mode: 'hosting', code, ready: false, inRun: !!run, msg: 'Getting a room code…' });
+  if (run) coop.start();
+}
+function joinRoomStart(raw) {
+  const code = cleanCode(raw);
+  if (code.length < 4) { coopPanel({ mode: 'menu', code, msg: 'Type the code your friend sent you.', bad: true }); return; }
+  if (run && !run.guest) { persistRun(); showMapSelect(); }
+  leaveCoop();
+  const transport = joinRoom(code, (kind) => {
+    if (!link || link.transport !== transport) return;
+    if (kind === 'connecting') coopPanel({ mode: 'joining', code, msg: 'Connecting…' });
+    else if (kind === 'open') { link.ready = true; if (!run) coopPanel({ mode: 'joining', code, waiting: true, msg: 'Connected. Waiting for the host to pick a map…' }); }
+    else if (kind === 'nohost') { leaveCoop(); coopPanel({ mode: 'menu', code, msg: `No game with the code ${code}. Check it with your friend.`, bad: true }); }
+    else if (kind === 'failed') { leaveCoop(); coopPanel({ mode: 'menu', code, msg: `Could not reach a game with the code ${code}. Check the code with your friend and try again; some school or work networks block it.`, bad: true }); }
+    else if (kind === 'closed') { leaveCoop(); showMapSelect(); coopPanel({ mode: 'menu', code, msg: 'The host left the game.', bad: true }); }
+  });
+  link = { kind: 'room', code, transport, ready: false };
+  makeGuest(transport);
+  coop.join();                                    // waits in the link until it opens
+}
+function openCoop() {
+  if (link && coop && coop.role === 'host') coopPanel({ mode: 'hosting', code: link.code, ready: link.ready, inRun: !!run });
+  else if (link) coopPanel({ mode: 'joining', code: link.code, waiting: link.ready, msg: link.ready ? 'Connected. Waiting for the host to pick a map…' : 'Connecting…' });
+  else coopPanel({ mode: 'menu' });
+  if (coopView && coopView.mode === 'hosting') refreshCoop();
+}
+function closeCoop() { coopView = null; screens.hide('coop'); if (!run) showMapSelect(); }
+function stopCoop() { const guestRun = !!(run && run.guest); leaveCoop(); coopView = null; screens.hide('coop'); if (!run || guestRun) showMapSelect(); }
+function copyInvite(btn) {
+  if (!link) return;
+  const url = location.origin + location.pathname + '?join=' + link.code;
+  const done = (ok) => { btn.textContent = ok ? 'Copied' : 'Copy failed'; if (!ok && coopView) refreshCoop(url); };
+  try { navigator.clipboard.writeText(url).then(() => done(true), () => done(false)); } catch (e) { done(false); }
 }
 
 // ---------- maps ----------
@@ -77,7 +155,7 @@ function resumeInfo() {
 }
 function showMapSelect() {
   run = null; renderer.reset(null); hud.show(false); screens.hideAll(); input.cancel(); hud.tip(null);
-  screens.showMaps(mapList(), progress, resumeInfo());
+  screens.showMaps(mapList(), progress, resumeInfo(), coop && coop.role === 'host' && link ? { code: link.code, players: friends() } : null);
 }
 
 // ---------- run ----------
@@ -90,6 +168,7 @@ function beginRun(game, mapId, { tutorial = false, guest = false } = {}) {
   frameTown(1200);
   renderer.reset(game); audio.resetRun(); hud.show(true); hud.hideTray(false);
   if (coop && coop.role === 'host') coop.start();
+  roomBadge();
 }
 
 // Auto camera: a run opens on the town, and the view eases out when a new
@@ -131,10 +210,15 @@ function guestMode() { return !!coop && coop.role === 'guest'; }
 function persistRun() {
   if (run && !run.guest && !run.game.over && run.game.started) { try { saveResume(run.mapId, sim.serialize(run.game), run.game.time.day); } catch (e) { /* ignore */ } }
 }
-function backToMaps() { persistRun(); showMapSelect(); }
+function backToMaps() {
+  if (run && run.guest) { leaveCoop(); showMapSelect(); return; }   // a guest leaves the game
+  persistRun();
+  if (coop && coop.role === 'host') coop.speed(0);                  // friends' copies wait, paused
+  showMapSelect();
+}
 function restart() { if (guestMode()) return; const id = run.mapId; clearResume(); beginRun(newGame(id), id); }
 
-function openPause() { if (!run || run.game.over || run.game.offer) return; screens.showPause(progress.volume); }
+function openPause() { if (!run || run.game.over || run.game.offer) return; screens.showPause(progress.volume, !!run.guest); }
 function closePause() { screens.hide('pause'); }
 
 function setSpeed(n) {
@@ -170,7 +254,7 @@ function handleOver(g, now) {
     const span = Math.max(Math.abs(sx - wx) / (innerWidth * .6), Math.abs(sy - wy) / (innerHeight * .5), 1e-3);
     cam.animateTo((sx + wx) / 2, (sy + wy) / 2, Math.min(Math.max(cam.zoom, (cam.fitZoom || 1) * 1.8), 1 / span), 1400, 0.5, 0.3);
   }
-  run.overInfo = { days: g.over.day, score: g.over.score, why, cause: cause.text, best: newBest };
+  run.overInfo = { days: g.over.day, score: g.over.score, why, cause: cause.text, best: newBest, guest: !!run.guest };
   run.overAt = now + 1500;
 }
 
@@ -318,6 +402,7 @@ const hud = createHud(ui, {
 });
 const screens = createScreens(ui, {
   startMap, continueRun, backToMaps, restart,
+  coop: openCoop, coopHost: () => hostRoomStart(), coopJoin: (c) => joinRoomStart(c), coopClose: closeCoop, coopStop: stopCoop, coopCopy: copyInvite,
   pick: i => { if (!run || !run.game.offer) return; const r = door.act(run.game, { type: 'pick', index: i }); if (r.ok) { handleEvents(run.game, performance.now()); input.refreshPreview(); } },
   resume: closePause,
   volume: v => { progress.volume = v; audio.setVolume(v); saveProgress(progress); },
@@ -375,9 +460,12 @@ if (!maps.length) fatal('No maps found.');
 else {
   // First time ever: drop straight into the first map with the tutorial hand,
   // no map select. After that the game opens on map select.
-  setupCoop();
-  if (coop && coop.role === 'guest') { screens.hideAll(); hud.tip('Waiting for the host…', innerWidth / 2, 90); coop.join(); }
-  else if (!progress.tutorialDone) startMap(maps[0].id); else showMapSelect();
+  if (joinParam) {                                                        // an invite link
+    history.replaceState(null, '', location.pathname);                    // a later reload starts fresh
+    showMapSelect(); joinRoomStart(joinParam);
+  }
+  else if (setupTabs() && coop.role === 'guest') { screens.hideAll(); tipTop('Waiting for the host…'); coop.join(); }
+  else if (!progress.tutorialDone && !coop) startMap(maps[0].id); else showMapSelect();
   requestAnimationFrame(frame);
 }
-window.__commute = { get run() { return run; }, get coop() { return coop; }, sim, cam, input, maps, progress, startMap, openPause, hashGame };
+window.__commute = { get run() { return run; }, get coop() { return coop; }, get link() { return link; }, hostRoomStart, joinRoomStart, leaveCoop, sim, cam, input, maps, progress, startMap, openPause, hashGame };
