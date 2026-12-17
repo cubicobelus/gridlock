@@ -101,4 +101,5 @@ button{font:inherit;color:inherit}
 .coop input{font:inherit;font-size:18px;letter-spacing:.14em;text-transform:uppercase;text-align:center;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 12px;width:100%;user-select:text;-webkit-user-select:text}
 .coop input:focus{outline:none;border-color:rgba(255,241,193,.5)}
 .hosting{border-color:rgba(140,200,255,.35)}
+#maps{padding-bottom:44px}
 .credit{position:fixed;left:0;right:0;bottom:12px;pointer-events:none;font-size:11px;letter-spacing:.28em;color:var(--muted);opacity:.5;text-align:center}
